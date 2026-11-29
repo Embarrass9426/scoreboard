@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+logs/
+.DS_Store
+Thumbs.db
+
+# Original media kept locally; the app uses the copies in assets/.
+/MEGALOVANIA (1).mp3
+/Victory Sound Effect.mp3
+/IMG_9554.png

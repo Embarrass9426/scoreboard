@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SoccerBot 賽事計分板</title>
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+
+<div id="overview">
+  <div class="topbar">
+    <img class="logo" alt="LuluLab" src="./assets/logo.png">
+    <span id="progress" class="progress"></span>
+    <span id="champion"></span>
+    <div class="tools">
+      <button id="splitBtn">並行比賽</button>
+      <button id="drawSemiBtn">🎲 抽籤四強</button>
+      <button id="recordsBtn">📋 比賽記錄</button>
+      <button id="openControl">⚙ 控制台</button>
+    </div>
+  </div>
+  <div id="announceBar" class="announce"></div>
+  <section id="focus"></section>
+  <div id="board" class="grid"></div>
+</div>
+
+<div id="matchView" class="hidden">
+  <div id="panes"></div>
+  <div id="masterBar" class="hidden">
+    <button id="masterToggle" class="primary">開始兩場</button>
+    <button id="masterReset">重設兩場</button>
+    <button id="bgmQuick">BGM 關</button>
+    <button id="backBtn">返回總覽</button>
+    <span id="masterStatus"></span>
+  </div>
+</div>
+
+<div id="splitSetup" class="modal hidden">
+  <div class="cpanel">
+    <div class="ph"><h2>並行比賽</h2><button id="closeSplit">關閉</button></div>
+    <div class="sec">
+      <h3>選擇兩場比賽</h3>
+      <div class="setupGrid">
+        <label>左場 <select id="splitMatchL"></select></label>
+        <label>右場 <select id="splitMatchR"></select></label>
+      </div>
+      <p id="splitMsg" class="hint"></p>
+    </div>
+    <div class="sec">
+      <h3>攝影機</h3>
+      <div class="setupGrid">
+        <label>左場 <select id="splitCamL"></select></label>
+        <label>右場 <select id="splitCamR"></select></label>
+      </div>
+      <p class="hint">兩場比賽共用同一份賽果資料，各自的計時器與計分獨立。</p>
+    </div>
+    <div class="row"><button id="startSplit" class="primary">開始並行</button></div>
+  </div>
+</div>
+
+<div id="control" class="modal hidden">
+  <div class="cpanel">
+    <div class="ph"><h2>⚙ 控制台</h2><button id="closeControl">關閉</button></div>
+
+    <div class="sec">
+      <h3>隊伍名稱與顏色</h3>
+      <div id="teamsEdit"></div>
+    </div>
+
+    <div class="sec">
+      <h3>字幕 / 活動名稱</h3>
+      <input id="annInput" maxlength="100" style="width:100%">
+    </div>
+
+    <div class="sec">
+      <h3>每場比賽時間</h3>
+      <div class="row">
+        <input id="minIn" type="number" min="0" max="99" style="width:70px"> 分
+        <input id="secIn" type="number" min="0" max="59" style="width:70px"> 秒
+      </div>
+    </div>
+
+    <div class="sec">
+      <h3>攝影機</h3>
+      <div class="setupGrid">
+        <label>左場 <select id="camLeft"></select></label>
+        <label>右場 <select id="camRight"></select></label>
+      </div>
+      <p class="hint">找不到 DroidCam 時，請在這裡選擇。已選擇的攝影機會記住。兩場同時使用時會優先採用 720p。</p>
+      <div class="row"><button id="camRescan">重新掃描</button></div>
+    </div>
+
+    <div class="sec">
+      <h3>音效</h3>
+      <div class="row">
+        <label class="check"><input id="bgmToggle" type="checkbox"> 背景音樂</label>
+        <label class="check"><input id="sfxToggle" type="checkbox"> 音效</label>
+      </div>
+      <p class="hint">背景音樂預設關閉，不會自動播放。</p>
+    </div>
+
+    <div class="sec">
+      <h3>鍵盤快捷鍵</h3>
+      <div id="keyHints" class="keyHints"></div>
+      <label class="check"><input id="keyHintsToggle" type="checkbox"> 在計分板上顯示快捷鍵提示</label>
+    </div>
+
+    <div class="sec">
+      <h3>備份與重設</h3>
+      <div class="row">
+        <button id="exportBtn">匯出備份</button>
+        <button id="importBtn">匯入備份</button>
+        <input id="importFile" type="file" accept="application/json" class="hidden">
+        <button id="restoreBackupBtn">還原上次備份</button>
+        <button id="resetAllBtn" class="dangerBtn">重設全部（需確認）</button>
+      </div>
+      <p id="lastSaved" class="hint"></p>
+      <p class="hint">資料保存在此瀏覽器。如要換電腦或改用 GitHub Pages，請先匯出備份再匯入。</p>
+    </div>
+  </div>
+</div>
+
+<div id="records" class="hidden">
+  <div class="rec-top"><h2>📋 比賽記錄</h2><button id="recClose">← 返回總覽</button></div>
+  <div id="recList"></div>
+  <div id="recDetail" class="hidden"></div>
+</div>
+
+<div id="winLayer" class="hidden">
+  <canvas id="fx"></canvas>
+  <div id="winText"></div>
+</div>
+
+<audio id="bgm" loop preload="none" src="./assets/bgm.mp3"></audio>
+<audio id="victory" preload="auto" src="./assets/victory.mp3"></audio>
+
+<script type="module" src="./js/app.js"></script>
+</body>
+</html>
