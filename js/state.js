@@ -1,6 +1,11 @@
+import { record as recordHistory } from './history.js';
+
 export const KEY = 'soccerbot-v2';
 export const BACKUP_KEY = 'soccerbot-v2-last-good';
 export const SAVED_KEY = 'soccerbot-v2-saved-at';
+
+// 這些變更會標成還原點，不會被自動精簡。
+const CHECKPOINT_TYPES = new Set(['result', 'resultDelete', 'semi', 'import', 'restore', 'reset', 'manual']);
 
 export const PALETTE = [
   ['blue', '藍', '#1e90ff'],
@@ -154,18 +159,101 @@ export function loadDb() {
 
 export let db = loadDb();
 
+// 這個視窗最後一次看到／寫入的原始字串，用來偵測其他視窗的寫入。
+let lastStoredRaw = null;
+let lastValueRaw = JSON.stringify(db);
+try { lastStoredRaw = localStorage.getItem(KEY); } catch {}
+
 export function setDb(next) {
   db = migrate(next);
+  lastValueRaw = JSON.stringify(db);
+  adoptStored();
 }
 
-export function saveDb() {
+// 收到其他視窗的廣播後，承認儲存空間已經被更新，
+// 避免把正常同步誤判成「未同步的舊視窗」。
+export function adoptStored() {
+  try { lastStoredRaw = localStorage.getItem(KEY); } catch {}
+}
+
+export function saveDb(action = {}) {
+  const nextRaw = JSON.stringify(db);
   try {
-    localStorage.setItem(KEY, JSON.stringify(db));
+    const stored = localStorage.getItem(KEY);
+    if (!action.remote && lastStoredRaw !== null && stored !== null && stored !== lastStoredRaw) {
+      // 等這次呼叫結束後才重新載入，避免在計分／計時流程中途拆掉面板。
+      setTimeout(() => window.dispatchEvent(new CustomEvent('db-conflict')), 0);
+      return false;
+    }
+    localStorage.setItem(KEY, nextRaw);
     localStorage.setItem(SAVED_KEY, new Date().toISOString());
+    lastStoredRaw = nextRaw;
+    const changed = !!action.force || nextRaw !== lastValueRaw;
+    lastValueRaw = nextRaw;
+    if (changed && !action.remote) {
+      recordHistory({
+        t: Date.now(),
+        label: actionLabel(action),
+        kind: action.type || 'change',
+        n: Object.keys(db.results).length,
+        checkpoint: !!action.checkpoint || CHECKPOINT_TYPES.has(action.type),
+        raw: nextRaw
+      });
+    }
     window.dispatchEvent(new CustomEvent('db-saved'));
+    return true;
   } catch (error) {
     alert('無法儲存：' + error.message);
+    return false;
   }
+}
+
+export function actionLabel(action) {
+  if (!action) return '變更';
+  if (action.note) return String(action.note);
+  switch (action.type) {
+    case 'result': return `${action.id} 賽果`;
+    case 'resultDelete': return `${action.id} 刪除賽果`;
+    case 'draft':
+      if (!action.draft) return `${action.id} 清除`;
+      return `${action.id} ${action.draft.sa}:${action.draft.sb}`;
+    case 'teams': return '隊伍名稱／顏色';
+    case 'announcement': return '字幕';
+    case 'matchSec': return '比賽時間';
+    case 'semi': return '抽籤四強';
+    case 'settings': return '設定';
+    case 'cameras': return '攝影機';
+    case 'all':
+      if (action.action === 'start') return '兩場開始';
+      if (action.action === 'pause') return '兩場暫停';
+      return '兩場重設';
+    case 'import': return '匯入備份';
+    case 'restore': return '還原版本';
+    case 'reset': return '重設全部';
+    default: return '變更';
+  }
+}
+
+export function recordCheckpoint(label = '手動還原點') {
+  return recordHistory({
+    t: Date.now(),
+    label,
+    kind: 'manual',
+    n: Object.keys(db.results).length,
+    checkpoint: true,
+    raw: JSON.stringify(db)
+  });
+}
+
+// 還原舊版本時，進行中的計時器要停住；時間已到 0 的也要補回，
+// 否則開啟時會立刻判定比賽結束並寫入賽果。
+export function neutralizeTimers(next) {
+  for (const draft of Object.values(next?.drafts || {})) {
+    draft.running = false;
+    draft.endAt = null;
+    if (!(draft.remaining > 0)) draft.remaining = draft.total || defaultDb().matchSec;
+  }
+  return next;
 }
 
 export function lastSavedAt() {
@@ -190,7 +278,7 @@ export function restoreBackup() {
     const raw = localStorage.getItem(BACKUP_KEY);
     if (!raw) return false;
     db = migrate(JSON.parse(raw));
-    saveDb();
+    saveDb({ type: 'restore', note: '還原上次備份', force: true });
     return true;
   } catch {
     return false;
@@ -211,14 +299,14 @@ export function importDb(text) {
   const parsed = JSON.parse(text);
   backupDb();
   db = migrate(parsed);
-  saveDb();
+  saveDb({ type: 'import', force: true });
   return db;
 }
 
 export function resetDb() {
   backupDb();
   db = defaultDb();
-  saveDb();
+  saveDb({ type: 'reset', force: true });
   return db;
 }
 

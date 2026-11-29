@@ -728,6 +728,38 @@ input, select {
 .dangerBtn { color: #a02e2e; border-color: #e6b4b4; background: #fff6f6; }
 .dangerBtn:hover:not(:disabled) { background: #fee9e8; border-color: #d77; color: #8d2626; }
 
+.recover {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 10px 24px 0;
+  padding: 10px 14px;
+  border: 2px solid var(--brand);
+  border-radius: 12px;
+  background: #fff7f2;
+  color: var(--brand-d);
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.recoverActions { display: flex; gap: 8px; flex-wrap: wrap; margin-left: auto; }
+
+.histList {
+  margin-top: 8px;
+  max-height: 300px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.histList .tbl { font-size: 14px; }
+.histList .tbl th, .histList .tbl td { padding: 7px 8px; }
+.histList .tbl tbody tr.isNow { background: #fff4ee; }
+.histList .hTime { white-space: nowrap; color: var(--muted); font-variant-numeric: tabular-nums; }
+.histList .hLabel { min-width: 140px; }
+.histList .pill.now { background: var(--brand); color: #fff; }
+.hbtn { padding: 3px 10px; font-size: 13px; }
+
 @media (max-width: 760px) {
   .setupGrid { grid-template-columns: 1fr; }
   .topbar { gap: 8px; }

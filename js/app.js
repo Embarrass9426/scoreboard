@@ -1,8 +1,10 @@
 import {
-  db, model, DEFS, PALETTE, label, teamName, teamColor,
+  db, model, DEFS, PALETTE, label, teamName, teamColor, KEY,
   isPlayable, readyMatches, saveDb, loadDb, setDb, exportDb, importDb, resetDb,
-  backupDb, restoreBackup, hasBackup, lastSavedAt, clone
+  backupDb, restoreBackup, hasBackup, lastSavedAt, clone, migrate,
+  adoptStored, neutralizeTimers, recordCheckpoint
 } from './state.js';
+import * as historyStore from './history.js';
 import { MatchPane } from './pane.js';
 import { initAudio, refreshAudio } from './audio.js';
 import {
@@ -33,6 +35,8 @@ async function boot() {
     onAction: applyRemote,
     onReload: () => { setDb(loadDb()); refreshEverything(); }
   });
+  window.addEventListener('db-conflict', onDbConflict);
+  historyStore.onHistoryChange(scheduleHistory);
 
   bindStatic();
   renderOverview();
@@ -50,6 +54,7 @@ async function boot() {
   setInterval(appTick, 250);
   setInterval(updateClock, 1000);
   updateClock();
+  checkRecovery();
 
   window.addEventListener('focus', () => refreshAudio(anyRunning()));
   window.addEventListener('blur', () => refreshAudio(false));
@@ -82,14 +87,14 @@ function anyRunning() {
 }
 
 function onPaneSave(action) {
-  saveDb();
+  if (saveDb(action) === false) return;
   sync?.broadcast(action);
   afterChange(action);
 }
 
 function commit(action, mutate) {
   mutate(db);
-  saveDb();
+  if (saveDb(action) === false) return;
   sync?.broadcast(action);
   afterChange(action);
 }
@@ -99,14 +104,46 @@ function afterChange(action) {
   renderOverview();
   updateMaster();
   refreshAudio(anyRunning());
+  scheduleHistory();
   if (action?.type === 'settings' || action?.type === 'teams' || action?.type === 'cameras') {
     session.panes.forEach(p => p.render());
     if (!$('#control').classList.contains('hidden')) renderControl();
   }
 }
 
+function refreshEverything() {
+  updateLastSaved();
+  renderOverview();
+  if (!$('#control').classList.contains('hidden')) renderControl();
+  updateMaster();
+  session.panes.forEach(p => p.render());
+  scheduleHistory();
+}
+
+function onDbConflict() {
+  closeSession(false);
+  setDb(loadDb());
+  $('#matchView').classList.add('hidden');
+  $('#overview').classList.remove('hidden');
+  window.history.replaceState(null, '', location.pathname);
+  refreshEverything();
+  alert('另一個視窗有較新的資料，這個視窗已重新載入。\n剛才在這個視窗做的變更沒有儲存，請重新操作一次。');
+}
+
+function onRemoteReload() {
+  closeSession(false);
+  setDb(loadDb());
+  $('#matchView').classList.add('hidden');
+  $('#overview').classList.remove('hidden');
+  window.history.replaceState(null, '', location.pathname);
+  refreshEverything();
+  alert('另一個視窗還原了版本，這個視窗已重新載入。');
+}
+
 function applyRemote(action) {
   if (!action) return;
+  if (action.type === 'reload') { onRemoteReload(); return; }
+  adoptStored();
   switch (action.type) {
     case 'draft': {
       if (action.draft) db.drafts[action.id] = action.draft;
@@ -154,7 +191,7 @@ function applyRemote(action) {
       break;
   }
 
-  saveDb();
+  saveDb({ remote: true });
   const pane = action.id ? session.panes.find(p => p.id === action.id) : null;
   if (action.type === 'draft') pane?.applyRemoteDraft(action.draft);
   if (action.type === 'result') pane?.applyRemoteResult(action.result);
@@ -185,7 +222,7 @@ function applyRemoteAll(action) {
     if (action.action === 'pause') pane.pauseAt(at, true);
     if (action.action === 'reset') pane.reset(true);
   }
-  saveDb();
+  saveDb({ remote: true });
   updateMaster();
   refreshAudio(anyRunning());
 }
@@ -448,7 +485,7 @@ function startSplitFromSetup() {
   const rightDevice = findDevice(cr);
   db.cameras.left = leftDevice ? { deviceId: leftDevice.deviceId, label: leftDevice.label } : null;
   db.cameras.right = rightDevice ? { deviceId: rightDevice.deviceId, label: rightDevice.label } : null;
-  saveDb();
+  saveDb({ type: 'cameras' });
   sync?.broadcast({ type: 'cameras', cameras: clone(db.cameras), slot: null });
   fillAllCameraSelects();
   afterChange({ type: 'cameras' });
@@ -470,7 +507,7 @@ function fillAllCameraSelects() {
 function onSlotCameraChange(slot, deviceId) {
   const device = findDevice(deviceId);
   db.cameras[slot] = device ? { deviceId: device.deviceId, label: device.label } : null;
-  saveDb();
+  saveDb({ type: 'cameras' });
   sync?.broadcast({ type: 'cameras', cameras: clone(db.cameras), slot });
   const index = slot === 'left' ? 0 : 1;
   session.panes.find(p => p.slot === index)?.setCamera(device?.deviceId || '');
@@ -733,6 +770,7 @@ function renderControl() {
   renderKeyHints();
   $('#restoreBackupBtn').disabled = !hasBackup();
   updateLastSaved();
+  renderHistory();
 }
 
 function renderKeyHints() {
@@ -746,6 +784,181 @@ function updateLastSaved() {
   el.textContent = raw
     ? `最後儲存：${new Date(raw).toLocaleString('zh-HK')}`
     : '尚未儲存';
+}
+
+/* ---------- version history ---------- */
+
+let historyRows = [];
+let historyTimer = null;
+let recoverId = null;
+
+const stamp = () => new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+
+const formatBytes = bytes => bytes < 1024
+  ? `${bytes} B`
+  : bytes < 1024 * 1024
+    ? `${(bytes / 1024).toFixed(0)} KB`
+    : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
+const formatWhen = t => new Date(t).toLocaleString('zh-HK', {
+  month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+});
+
+function scheduleHistory() {
+  clearTimeout(historyTimer);
+  historyTimer = setTimeout(() => {
+    if (!$('#control').classList.contains('hidden')) renderHistory();
+  }, 250);
+}
+
+async function renderHistory() {
+  const listEl = $('#histList');
+  const statsEl = $('#histStats');
+  if (!listEl || !statsEl) return;
+  if (!historyStore.isAvailable()) {
+    statsEl.textContent = '此瀏覽器無法使用版本記錄。';
+    listEl.innerHTML = '';
+    return;
+  }
+  const rows = await historyStore.list();
+  historyRows = rows;
+  const bytes = rows.reduce((sum, row) => sum + (row.bytes || 0), 0);
+  statsEl.textContent = rows.length
+    ? `共 ${rows.length} 個版本 · 約 ${formatBytes(bytes)} · 保存在此瀏覽器，關閉頁面後仍在`
+    : '尚未有版本記錄；之後每次計分、開始／暫停、匯入或重設都會自動記錄。';
+  const undo = $('#histUndo');
+  if (undo) undo.disabled = rows.length < 2;
+  if (!rows.length) {
+    listEl.innerHTML = '<p class="hint" style="padding:10px 12px">尚無記錄。</p>';
+    return;
+  }
+  const shown = rows.slice(0, 120);
+  listEl.innerHTML = `<table class="tbl histTable">
+    <thead><tr><th>時間</th><th>變更</th><th>進度</th><th></th></tr></thead>
+    <tbody>${shown.map((row, i) => `<tr class="${i === 0 ? 'isNow' : ''}">
+      <td class="hTime">${formatWhen(row.t)}</td>
+      <td class="hLabel">${esc(row.label)}${i === 0 ? ' <span class="pill now">目前</span>' : ''}${row.checkpoint ? ' <span class="pill">還原點</span>' : ''}</td>
+      <td class="num">${row.n} / ${DEFS.length}</td>
+      <td><button class="hbtn" data-hrestore="${row.id}" ${i === 0 ? 'disabled' : ''}>還原</button></td>
+    </tr>`).join('')}</tbody>
+  </table>${rows.length > shown.length ? `<p class="hint" style="padding:8px 12px">只顯示最近 ${shown.length} 個版本。</p>` : ''}`;
+}
+
+function countChanged(current, next) {
+  let count = 0;
+  for (const [id, result] of Object.entries(current || {})) {
+    const other = next?.[id];
+    if (!other || other.a !== result.a || other.b !== result.b
+      || other.sa !== result.sa || other.sb !== result.sb || other.winner !== result.winner) count++;
+  }
+  return count;
+}
+
+function closeToOverview() {
+  $('#matchView').classList.add('hidden');
+  $('#overview').classList.remove('hidden');
+  window.history.replaceState(null, '', location.pathname);
+  $('#recoverBar').classList.add('hidden');
+}
+
+async function restoreHistory(id) {
+  if (!id) return;
+  const raw = await historyStore.read(id);
+  if (!raw) {
+    alert('找不到這個版本的內容。');
+    return;
+  }
+  let target;
+  try {
+    target = neutralizeTimers(migrate(JSON.parse(raw)));
+  } catch {
+    alert('這個版本無法讀取。');
+    return;
+  }
+
+  const rows = await historyStore.list();
+  const row = rows.find(entry => entry.id === id);
+  const when = row ? formatWhen(row.t) : '舊版本';
+  const label = row ? row.label : '版本';
+  const nowCount = Object.keys(db.results).length;
+  const thenCount = Object.keys(target.results).length;
+  const affected = countChanged(db.results, target.results);
+  const lines = [
+    `還原到 ${when}「${label}」？`,
+    '',
+    `該版本有 ${thenCount} 場賽果，目前有 ${nowCount} 場。`
+  ];
+  if (affected) lines.push(`還原後，之後的 ${affected} 場賽果會被標記為需重新核對。`);
+  lines.push('', '目前的資料會先存到「上次備份」，進行中的計時器會暫停。');
+  if (!confirm(lines.join('\n'))) return;
+
+  closeSession(true);
+  hideWin();
+  backupDb();
+  setDb(target);
+  const note = label.startsWith('還原') ? `還原到 ${when}` : `還原 ${when}「${label}」`;
+  saveDb({ type: 'restore', force: true, note });
+  sync?.broadcast({ type: 'reload' });
+  closeToOverview();
+  refreshEverything();
+  renderHistory();
+  alert('已還原。');
+}
+
+function downloadJson(name, value) {
+  const blob = new Blob([JSON.stringify(value)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+async function exportHistory() {
+  const bundle = await historyStore.exportAll(clone(db));
+  if (!bundle.commits.length && !bundle.current) {
+    alert('目前還沒有版本記錄可以匯出。');
+    return;
+  }
+  downloadJson(`SoccerBot_歷史_${stamp()}.json`, bundle);
+  alert(`已匯出 ${bundle.commits.length} 個版本。`);
+}
+
+const isHistoryBundle = parsed => !!parsed && parsed.format === historyStore.FORMAT;
+
+async function importHistory(bundle) {
+  const commits = (Array.isArray(bundle.commits) ? bundle.commits : [])
+    .filter(entry => entry && entry.db && typeof entry.db === 'object');
+  if (!confirm(`這是含版本記錄的備份（${commits.length} 個版本）。\n\n匯入會取代目前資料，並把這些版本加入版本記錄。確定？`)) return;
+
+  closeSession(true);
+  hideWin();
+  backupDb();
+  const added = await historyStore.importAll(commits);
+  const source = bundle.current && typeof bundle.current === 'object'
+    ? bundle.current
+    : commits[0]?.db || {};
+  setDb(neutralizeTimers(migrate(source)));
+  saveDb({ type: 'import', force: true, note: `匯入歷史備份（${added} 個版本）` });
+  closeToOverview();
+  refreshEverything();
+  renderHistory();
+  alert(`匯入完成，已加入 ${added} 個版本。`);
+}
+
+async function checkRecovery() {
+  const bar = $('#recoverBar');
+  if (!bar) return;
+  let hasCurrent = false;
+  try { hasCurrent = !!localStorage.getItem(KEY); } catch {}
+  if (hasCurrent) return;
+  const rows = await historyStore.list();
+  if (!rows.length) return;
+  const newest = rows[0];
+  recoverId = newest.id;
+  $('#recoverText').textContent = `找不到目前的資料，但在此瀏覽器找到 ${rows.length} 個版本（最新：${formatWhen(newest.t)}「${newest.label}」· ${newest.n} 場賽果）。`;
+  bar.classList.remove('hidden');
 }
 
 function setMatchTime() {
@@ -882,13 +1095,13 @@ function bindStatic() {
     if (nameIndex !== undefined) {
       const i = Number(nameIndex);
       db.teams[i].name = input.value.trim() || label(i);
-      saveDb();
+      saveDb({ type: 'teams' });
       sync?.broadcast({ type: 'teams', teams: clone(db.teams) });
       afterChange({ type: 'teams' });
     }
     if (colorIndex !== undefined) {
       db.teams[Number(colorIndex)].color = input.value;
-      saveDb();
+      saveDb({ type: 'teams' });
       sync?.broadcast({ type: 'teams', teams: clone(db.teams) });
       afterChange({ type: 'teams' });
     }
@@ -927,20 +1140,46 @@ function bindStatic() {
   $('#importFile').addEventListener('change', async event => {
     const file = event.target.files[0];
     if (!file) return;
-    if (!confirm('匯入會取代目前所有資料，確定？')) return;
     try {
       const text = await file.text();
-      closeSession(true);
-      importDb(text);
-      renderControl();
-      renderOverview();
-      updateLastSaved();
-      alert('匯入完成。');
+      const parsed = JSON.parse(text);
+      if (isHistoryBundle(parsed)) {
+        await importHistory(parsed);
+      } else {
+        if (!confirm('匯入會取代目前所有資料，確定？')) { event.target.value = ''; return; }
+        closeSession(true);
+        importDb(text);
+        refreshEverything();
+        alert('匯入完成。');
+      }
     } catch (error) {
       alert('檔案無法讀取：' + error.message);
     }
     event.target.value = '';
   });
+
+  $('#histCheckpoint').onclick = async () => {
+    await recordCheckpoint('手動還原點');
+    renderHistory();
+    alert('已建立還原點。');
+  };
+  $('#histUndo').onclick = () => {
+    if (historyRows[1]) restoreHistory(historyRows[1].id);
+    else alert('沒有可還原的上一步。');
+  };
+  $('#histExport').onclick = exportHistory;
+  $('#histList').addEventListener('click', event => {
+    const button = event.target.closest('button[data-hrestore]');
+    if (button && !button.disabled) restoreHistory(button.dataset.hrestore);
+  });
+  $('#recoverRestore').onclick = () => restoreHistory(recoverId);
+  $('#recoverImport').onclick = () => {
+    $('#recoverBar').classList.add('hidden');
+    $('#control').classList.remove('hidden');
+    renderControl();
+    $('#importFile').click();
+  };
+  $('#recoverDismiss').onclick = () => $('#recoverBar').classList.add('hidden');
 
   $('#restoreBackupBtn').onclick = () => {
     if (!hasBackup()) return;

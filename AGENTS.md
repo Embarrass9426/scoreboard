@@ -29,10 +29,22 @@ python server.py        # or: py -3 server.py
 
 - All state is `localStorage["soccerbot-v2"]`; the server is stateless.
 - Same browser/origin windows sync through `BroadcastChannel` (`js/sync.js`) with a `storage` fallback.
-- Different browsers, profiles, devices, or origins do not share data. Move data with `匯出備份` / `匯入備份`.
+- Different browsers, profiles, devices, or origins do not share data. Move data with `匯出備份` / `匯入備份` / `匯出歷史`.
+- For a live event, pick one origin (the GitHub Pages URL) and use only that one for the whole event: `soccerbot-v2` and the version history are per-origin, so switching between `localhost` and Pages looks like lost data.
 - `soccerbot-v2-last-good` is the pre-reset/pre-import backup.
 - Migration must keep reading the existing `soccerbot-v2` data; do not bump the key without migrating.
 - Two tabs do not live-merge the whole database: match actions are broadcast individually. One operator should score a given match at a time.
+- A stale tab must not clobber newer data: `saveDb()` compares the stored raw string with what this tab last saw and dispatches `db-conflict` instead of writing; the app reloads from storage.
+
+## Version history
+
+- `js/history.js` keeps an IndexedDB log (`soccerbot-history`, stores `commits` + `snapshots`). Every `saveDb()` that actually changes the data appends a full JSON snapshot, so the newest entry always equals the current state.
+- `saveDb(action)` labels the entry (`M07 賽果`, `M05 2:1`, `重設全部`, …) and marks results, imports, resets and restores as checkpoints. Non-checkpoint entries are pruned past 800 versions / 24 MB; checkpoints never are.
+- Remote broadcasts call `saveDb({ remote: true })` after `adoptStored()` so the receiving tab persists without adding a duplicate entry.
+- Restoring must run `neutralizeTimers()` first: it pauses drafts and refills a zeroed clock, otherwise `buildCur()` finishes the match on load and writes a result nobody asked for.
+- Restore/import close the session, back up to `soccerbot-v2-last-good`, apply, then broadcast `{ type: 'reload' }` so other tabs do not keep stale state.
+- History cannot survive clearing site data; `匯出歷史` writes a `soccerbot-history/v1` bundle that restores both the current data and the log on another origin or machine.
+- Boot shows `#recoverBar` when `soccerbot-v2` is missing but history exists.
 
 ## Match rules and invariants
 

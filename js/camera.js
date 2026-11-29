@@ -105,7 +105,7 @@ export function setSlotCamera(slot, device) {
   db.cameras[slot] = device
     ? { deviceId: device.deviceId || '', label: device.label || '' }
     : null;
-  saveDb();
+  saveDb({ type: 'cameras' });
 }
 
 export function stopStream(stream) {

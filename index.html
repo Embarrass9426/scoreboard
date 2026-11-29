@@ -20,6 +20,14 @@
       <button id="openControl">⚙ 控制台</button>
     </div>
   </div>
+  <div id="recoverBar" class="recover hidden">
+    <span id="recoverText"></span>
+    <div class="recoverActions">
+      <button id="recoverRestore" class="primary">還原最新版本</button>
+      <button id="recoverImport">匯入備份檔</button>
+      <button id="recoverDismiss">略過</button>
+    </div>
+  </div>
   <div id="announceBar" class="announce"></div>
   <section id="focus"></section>
   <div id="board" class="grid"></div>
@@ -117,6 +125,18 @@
       </div>
       <p id="lastSaved" class="hint"></p>
       <p class="hint">資料保存在此瀏覽器。如要換電腦或改用 GitHub Pages，請先匯出備份再匯入。</p>
+    </div>
+
+    <div class="sec">
+      <h3>版本記錄（自動備份）</h3>
+      <div id="histStats" class="hint"></div>
+      <div class="row">
+        <button id="histCheckpoint">建立還原點</button>
+        <button id="histUndo">還原上一步</button>
+        <button id="histExport">匯出歷史</button>
+      </div>
+      <div id="histList" class="histList"></div>
+      <p class="hint">每次計分、開始／暫停、匯入或重設都會自動記錄一個版本，保存在此瀏覽器的 IndexedDB，關閉頁面或重新開機後仍在。清除瀏覽器網站資料會一併清除，請定期「匯出歷史」。</p>
     </div>
   </div>
 </div>
