@@ -1,4 +1,4 @@
-import { db, model, teamName, teamColor, clone } from './state.js';
+import { db, model, teamName, teamColor, clone, PENALTY_SEC } from './state.js';
 import { unlockAudio, beep, tickSound, buzzer, victory } from './audio.js';
 import { attachCamera, stopStream, cameraForSlot } from './camera.js';
 import { KEY_HINTS } from './keyboard.js';
@@ -17,13 +17,22 @@ function paneTemplate() {
         <div class="score"></div>
         <div class="pts">
           <button data-act="plus" title="+1">+1</button>
+          <button data-act="plus3" title="+3">+3</button>
           <button data-act="minus" title="-1">−1</button>
           <button data-act="win" class="winBtn">勝出</button>
         </div>
       </div>
       <div class="paneCenter">
         <div class="matchTag"></div>
-        <div class="paneTimer" contenteditable="true" spellcheck="false" title="點擊後輸入時間">02:00</div>
+        <div class="paneTimer" contenteditable="true" spellcheck="false" title="點擊後輸入時間">${mmss(db.matchSec)}</div>
+        <div class="panePen hidden">
+          <div class="penTimer">${mmss(PENALTY_SEC)}</div>
+          <div class="penMeta">
+            <span class="penTurn" title="點擊可切換射門隊伍"></span>
+            <span class="penLabel">十二碼 · 5 秒</span>
+            <button data-act="drawDone" class="penSkip">和局完結</button>
+          </div>
+        </div>
         <div class="paneCtrls">
           <button data-act="start" class="primary">開始</button>
           <button data-act="reset">重設</button>
@@ -40,6 +49,7 @@ function paneTemplate() {
         <div class="score"></div>
         <div class="pts">
           <button data-act="plus" title="+1">+1</button>
+          <button data-act="plus3" title="+3">+3</button>
           <button data-act="minus" title="-1">−1</button>
           <button data-act="win" class="winBtn">勝出</button>
         </div>
@@ -89,6 +99,9 @@ export class MatchPane {
       scores: [...r.querySelectorAll('.score')],
       pts: [...r.querySelectorAll('.pts')],
       timer: r.querySelector('.paneTimer'),
+      pen: r.querySelector('.panePen'),
+      penTimer: r.querySelector('.penTimer'),
+      penTurn: r.querySelector('.penTurn'),
       matchTag: r.querySelector('.matchTag'),
       start: r.querySelector('[data-act="start"]'),
       reset: r.querySelector('[data-act="reset"]'),
@@ -115,8 +128,12 @@ export class MatchPane {
     this.watchWidth();
     this.connectCamera();
 
-    if (this.cur && !this.cur.done && this.cur.started && this.cur.remaining <= 0) {
-      setTimeout(() => { if (!this.destroyed) this.finish('time'); }, 0);
+    if (this.cur && !this.cur.done && this.cur.phase !== 'penalty' && this.cur.started && this.cur.remaining <= 0) {
+      setTimeout(() => {
+        if (this.destroyed || !this.cur || this.cur.done || this.cur.phase === 'penalty') return;
+        if (this.cur.sa === this.cur.sb) this.enterPenalty();
+        else this.finish('time');
+      }, 0);
     }
   }
 
@@ -138,6 +155,8 @@ export class MatchPane {
         started: true,
         endAt: null,
         duration: m.r.duration || 0,
+        phase: 'match',
+        pen: null,
         teams: { a: m.a, b: m.b }
       };
     }
@@ -155,6 +174,18 @@ export class MatchPane {
         ? Math.max(0, Math.ceil((draft.endAt - now) / 1000))
         : savedRemaining;
 
+    const phase = draft?.phase === 'penalty' ? 'penalty' : 'match';
+    const savedPen = draft?.pen || null;
+    const penTimedOut = !!(phase === 'penalty' && savedPen?.running && savedPen.endAt && savedPen.endAt <= now);
+    const penRunning = !!(phase === 'penalty' && savedPen?.running && savedPen.endAt && savedPen.endAt > now);
+    const penRemaining = phase !== 'penalty'
+      ? PENALTY_SEC
+      : penTimedOut
+        ? 0
+        : penRunning
+          ? Math.max(0, Math.ceil((savedPen.endAt - now) / 1000))
+          : Math.max(0, Number(savedPen?.remaining ?? PENALTY_SEC) || 0);
+
     return {
       id: this.id,
       flipped: false,
@@ -169,6 +200,17 @@ export class MatchPane {
       started: !!draft?.started,
       endAt: running ? draft.endAt : null,
       duration: 0,
+      phase,
+      pen: phase === 'penalty'
+        ? {
+            total: PENALTY_SEC,
+            remaining: penRemaining,
+            running: penRunning,
+            endAt: penRunning ? Number(savedPen.endAt) : null,
+            turn: Number(savedPen?.turn) === 1 ? 1 : 0,
+            used: penRunning || !!savedPen?.used
+          }
+        : null,
       teams: { a: m.a, b: m.b }
     };
   }
@@ -178,15 +220,16 @@ export class MatchPane {
       const button = event.target.closest('button[data-act]');
       if (!button || button.disabled) return;
       const act = button.dataset.act;
-      if (act === 'plus' || act === 'minus' || act === 'win') {
+      if (act === 'plus' || act === 'plus3' || act === 'minus' || act === 'win') {
         const side = button.closest('.paneTeam').classList.contains('left') ? 0 : 1;
         if (act === 'win') {
           if (this.cur && !this.cur.done) this.finish('win', this.teamAtSide(side));
         } else {
-          this.addPoint(side, act === 'plus' ? 1 : -1);
+          this.addPoint(side, act === 'plus' ? 1 : act === 'plus3' ? 3 : -1);
         }
         return;
       }
+      if (act === 'drawDone') { this.finish('time'); return; }
       if (act === 'start') { unlockAudio(); this.toggle(); }
       if (act === 'reset') this.reset();
       if (act === 'swap') this.swap();
@@ -214,7 +257,7 @@ export class MatchPane {
     });
 
     this.refs.timer.addEventListener('blur', () => {
-      if (!this.cur || this.cur.started || this.cur.done) { this.renderTimer(); return; }
+      if (!this.cur || this.cur.started || this.cur.done || this.cur.phase === 'penalty') { this.renderTimer(); return; }
       const parts = this.refs.timer.textContent.split(':').map(p => p.replace(/\D/g, ''));
       let minutes;
       let seconds;
@@ -229,6 +272,14 @@ export class MatchPane {
       this.cur.total = this.cur.remaining = Math.max(1, Math.min(99, minutes) * 60 + Math.min(59, seconds));
       this.persistDraft();
       this.commitDraft();
+      this.render();
+    });
+
+    this.refs.penTurn.addEventListener('click', () => {
+      if (!this.cur || this.cur.done || this.cur.stale || this.cur.phase !== 'penalty') return;
+      this.cur.pen.turn = this.cur.pen.turn === 0 ? 1 : 0;
+      this.persistDraft();
+      this.onSave?.({ type: 'draft', id: this.id, draft: db.drafts[this.id] || null });
       this.render();
     });
   }
@@ -295,6 +346,23 @@ export class MatchPane {
   renderTimer() {
     if (!this.cur) return;
     const c = this.cur;
+    const pen = c.phase === 'penalty' && !c.done;
+    this.refs.timer.classList.toggle('hidden', pen);
+    this.refs.pen.classList.toggle('hidden', !pen);
+
+    if (pen) {
+      this.refs.penTimer.textContent = mmss(c.pen.remaining);
+      this.refs.penTimer.classList.toggle('over', c.pen.remaining === 0 && !c.pen.running);
+      const team = this.teamAtSide(c.pen.turn);
+      this.refs.penTurn.textContent = teamName(team);
+      this.refs.penTurn.style.setProperty('--c', teamColor(team));
+      this.refs.stage.classList.remove('final', 'urgent');
+      this.refs.start.textContent = c.pen.running ? '暫停' : (c.pen.remaining === 0 ? '下一球' : '開始十二碼');
+      this.refs.start.disabled = c.done || c.stale;
+      this.refs.reset.disabled = c.done || c.stale;
+      return;
+    }
+
     this.refs.timer.textContent = mmss(c.done ? c.duration : c.remaining);
     this.refs.timer.contentEditable = (c.started || c.done) ? 'false' : 'true';
     const final = c.started && !c.done && c.remaining > 0 && c.remaining <= 30;
@@ -328,7 +396,9 @@ export class MatchPane {
 
     this.refs.liveBadge.classList.toggle('done', this.cur.done);
     this.refs.liveText.textContent = this.cur.done ? '已完結' : 'LIVE';
-    this.refs.matchTag.textContent = `${m.id} · ${m.round}`;
+    this.refs.matchTag.textContent = this.cur.phase === 'penalty'
+      ? `${m.id} · ${m.round} · 十二碼`
+      : `${m.id} · ${m.round}`;
     const line = `${db.announcement}　　⚽ ${m.id} · ${m.round}　${teamName(m.a)} vs ${teamName(m.b)}　　W = 勝　L = 負　　　　`;
     this.refs.subtitle.textContent = line + line;
     this.refs.keyHint.textContent = db.settings.showKeys ? (KEY_HINTS[this.slot] || '') : '';
@@ -344,6 +414,10 @@ export class MatchPane {
     this.cur.stale = true;
     this.cur.running = false;
     this.cur.endAt = null;
+    if (this.cur.pen) {
+      this.cur.pen.running = false;
+      this.cur.pen.endAt = null;
+    }
     this.persistDraft(true);
     this.render();
     this.commitDraft(true);
@@ -352,7 +426,7 @@ export class MatchPane {
   persistDraft(force = false) {
     if (!this.cur || this.cur.done || (this.cur.stale && !force)) return null;
     const c = this.cur;
-    const untouched = !c.started && c.events.length === 0
+    const untouched = c.phase !== 'penalty' && !c.started && c.events.length === 0
       && c.remaining === c.total && c.sa === 0 && c.sb === 0;
     if (untouched) {
       delete db.drafts[this.id];
@@ -368,8 +442,18 @@ export class MatchPane {
       remaining: c.remaining,
       started: c.started,
       running: c.running,
-      endAt: c.running ? c.endAt : null
+      endAt: c.running ? c.endAt : null,
+      phase: c.phase === 'penalty' ? 'penalty' : 'match'
     };
+    if (c.phase === 'penalty' && c.pen) {
+      draft.pen = {
+        remaining: c.pen.remaining,
+        running: c.pen.running,
+        endAt: c.pen.running ? c.pen.endAt : null,
+        turn: c.pen.turn,
+        used: !!c.pen.used
+      };
+    }
     db.drafts[this.id] = draft;
     return draft;
   }
@@ -380,7 +464,9 @@ export class MatchPane {
   }
 
   startAt(at = Date.now(), silent = false) {
-    if (!this.cur || this.cur.done || this.cur.stale || this.cur.running) return false;
+    if (!this.cur || this.cur.done || this.cur.stale) return false;
+    if (this.cur.phase === 'penalty') return this.startPenaltyAt(at, silent);
+    if (this.cur.running) return false;
     if (this.cur.remaining <= 0) this.cur.remaining = this.cur.total;
     this.cur.running = true;
     this.cur.started = true;
@@ -392,7 +478,9 @@ export class MatchPane {
   }
 
   pauseAt(at = Date.now(), silent = false) {
-    if (!this.cur || !this.cur.running) return false;
+    if (!this.cur || this.cur.done || this.cur.stale) return false;
+    if (this.cur.phase === 'penalty') return this.pausePenaltyAt(at, silent);
+    if (!this.cur.running) return false;
     this.cur.remaining = Math.max(0, Math.ceil((this.cur.endAt - at) / 1000));
     this.cur.running = false;
     this.cur.endAt = null;
@@ -402,15 +490,80 @@ export class MatchPane {
     return true;
   }
 
+  startPenaltyAt(at = Date.now(), silent = false) {
+    const c = this.cur;
+    if (!c || c.done || c.stale || c.phase !== 'penalty' || !c.pen || c.pen.running) return false;
+    if (c.pen.remaining <= 0) c.pen.remaining = c.pen.total;
+    c.pen.running = true;
+    c.pen.used = true;
+    c.pen.endAt = at + c.pen.remaining * 1000;
+    this.persistDraft();
+    if (!silent) this.onSave?.({ type: 'draft', id: this.id, draft: db.drafts[this.id] || null });
+    this.render();
+    return true;
+  }
+
+  pausePenaltyAt(at = Date.now(), silent = false) {
+    const c = this.cur;
+    if (!c || c.phase !== 'penalty' || !c.pen || !c.pen.running) return false;
+    c.pen.remaining = Math.max(0, Math.ceil((c.pen.endAt - at) / 1000));
+    c.pen.running = false;
+    c.pen.endAt = null;
+    this.persistDraft();
+    if (!silent) this.onSave?.({ type: 'draft', id: this.id, draft: db.drafts[this.id] || null });
+    this.render();
+    return true;
+  }
+
+  resetPenalty(silent = false) {
+    const c = this.cur;
+    if (!c || c.done || c.stale || c.phase !== 'penalty' || !c.pen) return;
+    if (c.pen.used) {
+      c.pen.turn = c.pen.turn === 0 ? 1 : 0;
+      c.pen.used = false;
+    }
+    c.pen.running = false;
+    c.pen.endAt = null;
+    c.pen.remaining = c.pen.total;
+    this.persistDraft();
+    if (!silent) this.onSave?.({ type: 'draft', id: this.id, draft: db.drafts[this.id] || null });
+    this.render();
+  }
+
+  enterPenalty() {
+    if (!this.cur || this.cur.done || this.cur.stale || this.cur.phase === 'penalty') return;
+    this.cur.phase = 'penalty';
+    this.cur.running = false;
+    this.cur.endAt = null;
+    this.cur.pen = {
+      total: PENALTY_SEC,
+      remaining: PENALTY_SEC,
+      running: false,
+      endAt: null,
+      turn: 0,
+      used: false
+    };
+    buzzer();
+    this.showBanner('和局 · 十二碼', '#ffc83d', false);
+    this.persistDraft();
+    this.onSave?.({ type: 'draft', id: this.id, draft: db.drafts[this.id] || null });
+    this.render();
+  }
+
   toggle() {
     if (!this.cur || this.cur.done || this.cur.stale) return;
     unlockAudio();
+    if (this.cur.phase === 'penalty') {
+      if (this.cur.pen.running) this.pausePenaltyAt();
+      else this.startPenaltyAt();
+      return;
+    }
     if (this.cur.running) this.pauseAt();
     else this.startAt();
   }
-
   reset(silent = false) {
     if (!this.cur || this.cur.done || this.cur.stale) return;
+    if (this.cur.phase === 'penalty') { this.resetPenalty(silent); return; }
     this.cur.running = false;
     this.cur.endAt = null;
     this.cur.started = false;
@@ -456,6 +609,7 @@ export class MatchPane {
     const m = model()[this.id];
     if (!m || m.a !== this.cur.teams.a || m.b !== this.cur.teams.b) { this.markStale(); return; }
 
+    const endKind = endedBy === 'win' && this.cur.phase === 'penalty' ? 'penalty' : endedBy;
     let winner = null;
     let draw = false;
     if (endedBy === 'win') winner = winnerTeam;
@@ -472,7 +626,7 @@ export class MatchPane {
       winner,
       draw,
       duration,
-      endedBy,
+      endedBy: endKind,
       events: clone(this.cur.events)
     };
 
@@ -483,6 +637,7 @@ export class MatchPane {
     this.cur.endAt = null;
     this.cur.duration = duration;
     this.cur.remaining = 0;
+    if (this.cur.pen) this.cur.pen.running = false;
     this.onSave?.({ type: 'result', id: this.id, result });
     this.render();
 
@@ -525,7 +680,7 @@ export class MatchPane {
       ? `<div class="row"><button data-set="${m.a}">${esc(teamName(m.a))} 晉級</button><button data-set="${m.b}">${esc(teamName(m.b))} 晉級</button></div>`
       : '';
     const events = result.events.length
-      ? result.events.map(e => `<div class="ev">${mmss(e.t)} · <span style="color:${teamColor(e.team)}">${esc(teamName(e.team))}</span> ${e.delta > 0 ? '+1' : '-1'} <span>(${e.sa} : ${e.sb})</span></div>`).join('')
+      ? result.events.map(e => `<div class="ev">${mmss(e.t)} · <span style="color:${teamColor(e.team)}">${esc(teamName(e.team))}</span> ${e.delta > 0 ? '+' + e.delta : e.delta} <span>(${e.sa} : ${e.sb})</span></div>`).join('')
       : '<div class="ev">沒有得分紀錄</div>';
 
     panel.innerHTML = `<div class="rcard">
@@ -533,7 +688,7 @@ export class MatchPane {
       <div class="rscore"><span style="color:${teamColor(m.a)}">${esc(teamName(m.a))}</span><b>${result.sa} : ${result.sb}</b><span style="color:${teamColor(m.b)}">${esc(teamName(m.b))}</span></div>
       <div class="rwin">${winLine}</div>
       ${setButtons}
-      <div class="rdur">用時 ${mmss(result.duration)} · ${result.endedBy === 'time' ? '時間到' : '裁判按下勝出'}</div>
+      <div class="rdur">用時 ${mmss(result.duration)} · ${result.endedBy === 'time' ? '時間到' : result.endedBy === 'penalty' ? '十二碼' : '裁判按下勝出'}</div>
       <h3>得分紀錄</h3>
       <div class="timeline">${events}</div>
       <div class="row" style="margin-top:12px"><button data-r="back">返回總覽</button><button data-r="restart">重新開始此場</button></div>
@@ -576,6 +731,8 @@ export class MatchPane {
       this.cur.started = false;
       this.cur.running = false;
       this.cur.endAt = null;
+      this.cur.phase = 'match';
+      this.cur.pen = null;
       this.render();
       return;
     }
@@ -590,6 +747,25 @@ export class MatchPane {
     this.cur.endAt = this.cur.running ? Number(draft.endAt) : null;
     if (this.cur.running) {
       this.cur.remaining = Math.max(0, Math.ceil((this.cur.endAt - Date.now()) / 1000));
+    }
+    this.cur.phase = draft.phase === 'penalty' ? 'penalty' : 'match';
+    const pen = draft.pen;
+    if (this.cur.phase === 'penalty' && pen) {
+      this.cur.pen = {
+        total: PENALTY_SEC,
+        remaining: Math.max(0, Number(pen.remaining ?? PENALTY_SEC) || 0),
+        running: !!pen.running && Number.isFinite(Number(pen.endAt)),
+        endAt: null,
+        turn: Number(pen.turn) === 1 ? 1 : 0,
+        used: !!pen.used || (!!pen.running && Number.isFinite(Number(pen.endAt)))
+      };
+      if (this.cur.pen.running) {
+        this.cur.pen.endAt = Number(pen.endAt);
+        this.cur.pen.remaining = Math.max(0, Math.ceil((this.cur.pen.endAt - Date.now()) / 1000));
+      }
+    } else {
+      this.cur.phase = 'match';
+      this.cur.pen = null;
     }
     this.render();
   }
@@ -609,6 +785,7 @@ export class MatchPane {
     this.cur.running = false;
     this.cur.endAt = null;
     this.cur.remaining = 0;
+    if (this.cur.pen) this.cur.pen.running = false;
     this.render();
     clearTimeout(this.resultTimer);
     this.resultTimer = setTimeout(() => {
@@ -623,17 +800,48 @@ export class MatchPane {
   }
 
   tick(now = Date.now()) {
-    if (!this.cur || this.cur.done || !this.cur.running) return false;
+    if (!this.cur || this.cur.done) return false;
+    if (this.cur.phase === 'penalty') return this.tickPenalty(now);
+    if (!this.cur.running) return false;
     const next = Math.max(0, Math.ceil((this.cur.endAt - now) / 1000));
     if (next === this.cur.remaining) return false;
     this.cur.remaining = next;
     if (next <= 0) {
       this.cur.remaining = 0;
+      this.cur.running = false;
+      this.cur.endAt = null;
+      if (this.cur.sa === this.cur.sb) {
+        this.enterPenalty();
+        return true;
+      }
       buzzer();
       this.finish('time');
       return true;
     }
     if (next <= 30) tickSound();
+    this.renderTimer();
+    return true;
+  }
+
+  tickPenalty(now = Date.now()) {
+    const c = this.cur;
+    if (!c?.pen || !c.pen.running) return false;
+    const next = Math.max(0, Math.ceil((c.pen.endAt - now) / 1000));
+    if (next === c.pen.remaining) return false;
+    c.pen.remaining = next;
+    if (next <= 0) {
+      c.pen.remaining = 0;
+      c.pen.running = false;
+      c.pen.endAt = null;
+      c.pen.used = false;
+      c.pen.turn = c.pen.turn === 0 ? 1 : 0;
+      buzzer();
+      this.persistDraft();
+      this.onSave?.({ type: 'draft', id: this.id, draft: db.drafts[this.id] || null });
+      this.render();
+      return true;
+    }
+    if (next <= 3) tickSound();
     this.renderTimer();
     return true;
   }

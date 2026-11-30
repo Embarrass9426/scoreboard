@@ -3,6 +3,7 @@ import { record as recordHistory } from './history.js';
 export const KEY = 'soccerbot-v2';
 export const BACKUP_KEY = 'soccerbot-v2-last-good';
 export const SAVED_KEY = 'soccerbot-v2-saved-at';
+export const PENALTY_SEC = 5;
 
 // 這些變更會標成還原點，不會被自動精簡。
 const CHECKPOINT_TYPES = new Set(['result', 'resultDelete', 'semi', 'import', 'restore', 'reset', 'manual']);
@@ -49,7 +50,7 @@ export function defaultDb() {
   return {
     teams: DEF_COLORS.map((color, i) => ({ name: label(i), color })),
     announcement: 'STEAM 未來工程師特訓營 · 足球機械人挑戰賽',
-    matchSec: 120,
+    matchSec: 180,
     results: {},
     drafts: {},
     semi: [],
@@ -88,17 +89,18 @@ function cleanResult(result) {
     winner,
     draw: winner === null,
     duration: Math.max(0, Number(result.duration) || 0),
-    endedBy: result.endedBy === 'time' ? 'time' : 'win',
+    endedBy: ['time', 'win', 'penalty'].includes(result.endedBy) ? result.endedBy : 'win',
     events: Array.isArray(result.events) ? result.events.map(cleanEvent).filter(Boolean) : []
   };
 }
 
 function cleanEvent(event) {
   if (!event || typeof event !== 'object') return null;
+  const delta = Number(event.delta);
   return {
     t: Math.max(0, Number(event.t) || 0),
     team: Number.isInteger(event.team) ? event.team : null,
-    delta: Number(event.delta) < 0 ? -1 : 1,
+    delta: delta < 0 ? -1 : delta === 3 ? 3 : 1,
     sa: Math.max(0, Number(event.sa) || 0),
     sb: Math.max(0, Number(event.sb) || 0)
   };
@@ -132,6 +134,20 @@ export function migrate(raw) {
     draft.started = !!draft.started;
     draft.running = !!draft.running && Number.isFinite(Number(draft.endAt));
     draft.endAt = draft.running ? Number(draft.endAt) : null;
+    draft.phase = draft.phase === 'penalty' ? 'penalty' : 'match';
+    if (draft.phase === 'penalty') {
+      const pen = draft.pen && typeof draft.pen === 'object' ? draft.pen : {};
+      draft.pen = {
+        remaining: Math.max(0, Number(pen.remaining ?? PENALTY_SEC) || 0),
+        running: !!pen.running && Number.isFinite(Number(pen.endAt)),
+        endAt: Number(pen.endAt) || null,
+        turn: Number(pen.turn) === 1 ? 1 : 0,
+        used: !!pen.used
+      };
+      if (!draft.pen.running) draft.pen.endAt = null;
+    } else {
+      delete draft.pen;
+    }
   }
 
   db.cameras = {
@@ -252,6 +268,11 @@ export function neutralizeTimers(next) {
     draft.running = false;
     draft.endAt = null;
     if (!(draft.remaining > 0)) draft.remaining = draft.total || defaultDb().matchSec;
+    if (draft.pen) {
+      draft.pen.running = false;
+      draft.pen.endAt = null;
+      if (!(draft.pen.remaining > 0)) draft.pen.remaining = PENALTY_SEC;
+    }
   }
   return next;
 }

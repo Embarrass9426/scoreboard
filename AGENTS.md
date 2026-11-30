@@ -53,12 +53,14 @@ python server.py        # or: py -3 server.py
 - Semifinal slots `{s:0..3}` resolve only when `db.semi` contains exactly the winners of M09/M13/M14/M15.
 - M19 is the optional third-place match.
 - A running pane must pause and show a notice if its teams become stale.
+- Match length defaults to 3 minutes (`db.matchSec = 180`); already-saved data keeps its own value.
+- Time-up with a tied score enters the `penalty` draft phase instead of finishing: a 5-second clock (`PENALTY_SEC`), shooter alternating after each used kick. The operator then presses `勝出` to record the winner (`endedBy: 'penalty'`) or `和局完結` to record a draw. Penalty state is persisted in the draft so a refresh keeps it.
 - Camera assignment is per slot (`db.cameras.left/right`), not per match. Both panes must not use the same `deviceId`.
 
 ## UI conventions
 
 - Keep new copy in Traditional Chinese (`lang="zh-Hant"`), UTF-8 without BOM.
-- Keyboard map is intentionally split: left pane `Q/A/Z/S/X/W/E`, right pane `P/K/M/L/,/O/I`, `Space` toggles both. Preserve the mapping unless the control panel hints are updated too.
+- Keyboard map is intentionally split: left pane `Q/A/Z/S/X/D/F/W/E`, right pane `P/K/M/L/,/J/;/O/I`, `Space` toggles both. `D/F` and `J/;` are +3 for the left/right team. Preserve the mapping unless the control panel hints are updated too.
 - BGM defaults off (`db.settings.bgm === false`) and must never autoplay on page load.
 - Match view is fluid: `clamp()`/`vh` sizing, no logos in split mode, and a `narrow` class below ~540px pane width.
 - `#masterBar` hides while a pane result overlay is open.

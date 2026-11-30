@@ -83,7 +83,7 @@ function routeFromUrl() {
 /* ---------- persistence / sync ---------- */
 
 function anyRunning() {
-  return session.panes.some(p => p.cur?.running);
+  return session.panes.some(p => p.cur?.running || p.cur?.pen?.running);
 }
 
 function onPaneSave(action) {
@@ -383,8 +383,10 @@ function closeSession(pause = true) {
   if (!session.panes.length) return;
   if (pause) {
     const at = Date.now();
-    const wasRunning = session.panes.some(p => p.cur?.running);
-    session.panes.forEach(p => { if (p.cur?.running) p.pauseAt(at, false); });
+    const wasRunning = session.panes.some(p => p.cur?.running || p.cur?.pen?.running);
+    session.panes.forEach(p => {
+      if (p.cur?.running || p.cur?.pen?.running) p.pauseAt(at, false);
+    });
     if (wasRunning) sync?.broadcast({ type: 'all', action: 'pause', at });
     saveDb();
   }
@@ -557,7 +559,7 @@ function updateMaster() {
   const running = anyRunning();
   $('#masterToggle').textContent = running ? '暫停兩場' : '開始兩場';
   $('#masterStatus').textContent = session.panes
-    .map(p => `${p.id}${p.cur?.running ? ' ▶' : ''}`)
+    .map(p => `${p.id}${p.cur?.running || p.cur?.pen?.running ? ' ▶' : ''}`)
     .join(' · ');
   $('#bgmQuick').textContent = db.settings.bgm ? 'BGM 開' : 'BGM 關';
   $('#bgmQuick').classList.toggle('active', db.settings.bgm);
@@ -694,7 +696,7 @@ function renderRecordDetail() {
   const rows = (d.events || []).map((event, i) => `<tr>
       <td><input class="ev-t" data-i="${i}" value="${mmss(event.t)}" style="width:80px"></td>
       <td><select class="ev-team" data-i="${i}">${[d.a, d.b].map(t => `<option value="${t}" ${t === event.team ? 'selected' : ''}>${esc(teamName(t))}</option>`).join('')}</select></td>
-      <td><select class="ev-d" data-i="${i}"><option value="1" ${event.delta > 0 ? 'selected' : ''}>+1</option><option value="-1" ${event.delta < 0 ? 'selected' : ''}>-1</option></select></td>
+      <td><select class="ev-d" data-i="${i}"><option value="1" ${event.delta > 0 && event.delta !== 3 ? 'selected' : ''}>+1</option><option value="3" ${event.delta === 3 ? 'selected' : ''}>+3</option><option value="-1" ${event.delta < 0 ? 'selected' : ''}>-1</option></select></td>
       <td class="num">${event.sa === undefined ? '–' : event.sa + ' : ' + event.sb}</td>
       <td><button class="ev-del" data-i="${i}">刪除</button></td>
     </tr>`).join('') || '<tr><td colspan="5" class="hint">沒有得分紀錄</td></tr>';
@@ -707,7 +709,7 @@ function renderRecordDetail() {
       <span>比分</span><span class="row"><input id="recSa" type="number" min="0" value="${d.sa}" style="width:80px"> : <input id="recSb" type="number" min="0" value="${d.sb}" style="width:80px"></span>
       <span>勝方</span><select id="recWin">${opt('a', teamName(d.a))}${opt('b', teamName(d.b))}${opt('draw', '和局')}</select>
       <span>用時</span><span class="row"><input id="recDur" value="${mmss(d.duration)}" style="width:100px"> <span class="hint">分:秒</span></span>
-      <span>結束方式</span><span>${d.endedBy === 'time' ? '時間到' : '裁判按下勝出'}</span>
+      <span>結束方式</span><span>${d.endedBy === 'time' ? '時間到' : d.endedBy === 'penalty' ? '十二碼' : '裁判按下勝出'}</span>
     </div>
     <div id="recWarn" class="warn"></div>
     <h3>得分紀錄</h3>
@@ -774,7 +776,7 @@ function renderControl() {
 }
 
 function renderKeyHints() {
-  $('#keyHints').innerHTML = `<div>左場：${esc(KEY_HINTS[0])}</div><div>右場：${esc(KEY_HINTS[1])}</div><div>Space：開始／暫停兩場</div>`;
+  $('#keyHints').innerHTML = `<div>左場：${esc(KEY_HINTS[0])}</div><div>右場：${esc(KEY_HINTS[1])}</div><div>Space：開始／暫停兩場</div><div>十二碼：時間到和局時自動出現，Q/P（或 Space）每球開始 5 秒</div>`;
 }
 
 function updateLastSaved() {
