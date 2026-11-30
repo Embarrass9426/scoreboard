@@ -1,8 +1,11 @@
 # SoccerBot 賽事計分板
 
-8 隊、19 場的足球機械人賽事計分板。支援單場全螢幕、兩場並行、兩個攝影機、雙人鍵盤操作，以及完整賽程與比賽記錄。
+8 隊、19 場的足球機械人賽事計分板。支援單場全螢幕、兩場並行、兩個攝影機、雙人鍵盤操作、十二碼計時，以及完整賽程與比賽記錄。
 
-介面是繁體中文，沒有建置步驟、套件管理器或第三方依賴。使用原生 HTML/CSS/JavaScript ES modules，可直接由 GitHub Pages 或本機 Python 伺服器提供。
+介面是繁體中文，沒有建置步驟、套件管理器或第三方依賴。使用原生 HTML/CSS/JavaScript ES modules，直接由 GitHub Pages 提供，不需要 Python、Node 或任何伺服器程式。
+
+- 線上網址：<https://embarrass9426.github.io/scoreboard/>
+- 程式碼：<https://github.com/Embarrass9426/scoreboard>
 
 ## 功能
 
@@ -10,45 +13,47 @@
 - 單場模式與並行模式：兩場同時顯示、各自計分、共用同一份賽程資料。
 - 兩個攝影機：左右場可各自選擇 DroidCam / iVCam / Iriun / Camo / EpocCam。
 - 雙人鍵盤操作：左場與右場各有獨立按鍵，不需要兩個滑鼠。
+- 十二碼計時：比賽時間到而比分相同時，自動進入 5 秒十二碼倒數；射門隊伍自動輪流切換，也可點擊隊伍名手動切換。
+- 計分按鈕：每隊有 `+1`、`+3`、`-1` 與 `勝出`。
 - 共用計時控制：`開始兩場`、`暫停兩場`、`重設兩場`，也保留各場獨立開始／暫停。
 - 背景音樂預設關閉，可在控制台開啟；勝出音效與最後 30 秒提示音可分開關閉。
 - 比賽記錄：每場比分、勝方、用時、逐次得分事件，可事後編輯或刪除。
-- 資料備份：匯出／匯入 JSON、還原上次備份、重設全部。
+- 資料備份與版本記錄：匯出／匯入 JSON、還原上次備份、IndexedDB 版本記錄、重設全部。
 - 響應式版面：適合 720p、1080p、4K 與分割畫面。
 
-## 本機啟動
+## 開啟方式
 
-需要 Python 3（只用標準庫）。
+這是純靜態網站，`index.html` 就是入口，沒有後端。
 
-```powershell
-python server.py
-```
-
-或直接雙擊 `start.bat`。伺服器會開啟：
+最簡單的方式是直接使用 GitHub Pages：
 
 ```text
-http://localhost:8000
+https://embarrass9426.github.io/scoreboard/
 ```
 
-`start.bat` 會優先使用 `python`，找不到時使用 `py -3`；兩者都沒有時會嘗試用 `winget` 安裝 Python 3.13。
+活動當日請固定使用這一個網址。`localhost`、`127.0.0.1` 與 GitHub Pages 是不同的瀏覽器儲存來源，中途切換會看不到原本的比賽資料。
 
-> 請固定使用 `localhost:8000`。`localhost` 與 `127.0.0.1` 是不同的瀏覽器儲存來源，切換會看不到原本的比賽資料。
+### 本機預覽
+
+本專案沒有附帶伺服器程式。若要在本機預覽，請使用任何靜態 HTTP 伺服器，例如 VS Code 的 **Live Server** 擴充功能。
+
+> 請勿直接雙擊 `index.html` 用 `file://` 開啟：瀏覽器會基於 CORS 阻擋 ES modules。攝影機也需要 `https://` 或 `localhost` 才會運作。
 
 ## GitHub Pages
 
-這是純靜態網站，`index.html` 就是入口。
+`main` 分支的根目錄就是網站內容，推送到 `main` 後 GitHub Pages 會自動更新。
 
-1. 將整個資料夾推到 GitHub repository。
-2. Repository → Settings → Pages。
-3. Source 選擇 `Deploy from a branch`，分支選 `main`，資料夾選 `/ (root)`。
-4. 開啟 `https://<帳號>.github.io/<repo>/`。
+1. Repository → Settings → Pages。
+2. Source 選擇 `Deploy from a branch`。
+3. 分支選 `main`，資料夾選 `/ (root)`。
+4. 開啟 <https://embarrass9426.github.io/scoreboard/>。
 
 部署後注意：
 
 - 攝影機需要 HTTPS；GitHub Pages 已提供 HTTPS。
 - 資料存在瀏覽器的 `localStorage`，不同電腦、不同瀏覽器或不同網域不會自動同步。
-- 從本機 `localhost` 換到 GitHub Pages 前，請先在控制台按 `匯出備份`，再到新網址按 `匯入備份`。
-- 場地網路不穩時，優先用本機 `start.bat`；GitHub Pages 可作為備份或遠端展示。
+- 從其他網址換到 GitHub Pages 前，請先在控制台按 `匯出備份`，再到新網址按 `匯入備份`。
+- 更新網站後如果看到舊畫面，請強制重新整理（`Ctrl` + `F5`）。
 
 ## 操作方式
 
@@ -56,11 +61,21 @@ http://localhost:8000
 
 在總覽點選一場可進行的比賽。每個畫面都有：
 
-- 左／右隊 `+1`、`-1`、`勝出`
+- 左／右隊 `+1`、`+3`、`-1`、`勝出`
 - `開始／暫停`、`重設`、`交換場地`
 - `並行`：以目前這場為左場，再選一場開始並行
 - `全屏`：瀏覽器全螢幕
 - `返回`：回到總覽
+
+### 十二碼
+
+1. 比賽時間到 `00:00` 時，如果比分相同，畫面會自動切換成黃色 5 秒十二碼計時。
+2. 按 `開始十二碼`（或 `Q` / `P` / `Space`）開始該球倒數。
+3. 每球用完後，射門隊伍會自動輪流；也可以點擊計時器下方的隊伍名手動切換。
+4. 判決完成後，按該隊的 `勝出` 記錄勝方（賽果會標示為「十二碼」）。
+5. 如果不需要十二碼，按 `和局完結` 直接記錄和局。
+
+十二碼狀態會存進進行中的比賽草稿，重新整理後仍會保留。
 
 ### 並行模式
 
@@ -86,6 +101,8 @@ http://localhost:8000
 | 開始／暫停該場 | `Q` | `P` |
 | 左隊 +1 / -1 | `A` / `Z` | `K` / `M` |
 | 右隊 +1 / -1 | `S` / `X` | `L` / `,` |
+| 左隊 +3 | `D` | `J` |
+| 右隊 +3 | `F` | `;` |
 | 左隊勝出 | `W` | `O` |
 | 右隊勝出 | `E` | `I` |
 | 開始／暫停兩場 | `Space` | |
@@ -94,6 +111,7 @@ http://localhost:8000
 - 控制台可關閉計分板上的快捷鍵提示。
 - 兩支 USB 鍵盤也可以使用；按鍵是依左右場綁定，不是依鍵盤裝置。
 - 單場模式只使用左場按鍵；`Space` 仍可開始／暫停該場。
+- 十二碼倒數使用同一個開始鍵；`Space` 會同時控制左右兩場。
 
 ## 攝影機
 
@@ -101,7 +119,7 @@ http://localhost:8000
 2. 開啟計分板後，在 `⚙ 控制台 → 攝影機` 分別選擇左場與右場。
 3. 選擇會記住；重新整理後會自動嘗試重連。
 4. 兩場同時使用時，程式優先採用 1280×720，避免兩路 1080p 超出 USB / Wi-Fi 頻寬。
-5. 如果畫面是綠色或黑色，開啟 `camtest.html` 按 `Test all cameras` 檢查。
+5. 如果畫面是綠色或黑色，開啟同一網站的 `camtest.html`，按 `Test all cameras` 檢查。
 
 左右場不能選同一部攝影機。若只連接一部，右場會顯示找不到攝影機，但計時與計分仍可使用。
 
@@ -112,6 +130,7 @@ http://localhost:8000
 - `控制台 → 匯出備份` 會下載完整 JSON。
 - `匯入備份` 會先保留目前資料到上次備份，再載入新資料。
 - `還原上次備份` 可救回重設或匯入前的狀態。
+- `版本記錄` 會保存在瀏覽器 IndexedDB；`匯出歷史` 可把目前資料與版本記錄一起帶到另一台電腦。
 - 清除瀏覽器網站資料、使用無痕模式、換瀏覽器或換電腦，都會看不到原本資料；請定期匯出。
 
 ## 檔案結構
@@ -122,28 +141,29 @@ styles.css         全部樣式
 js/
   app.js           總覽、並行設定、控制台、記錄、同步
   state.js         預設值、載入/儲存、賽程模型、備份
-  pane.js          單場畫面、計時器、計分、賽果
+  pane.js          單場畫面、計時器、十二碼、計分、賽果
   keyboard.js      左右場鍵盤映射
   camera.js        攝影機列舉、選擇、串流
   audio.js         背景音樂與音效
   sync.js          同瀏覽器多視窗同步
+  history.js       IndexedDB 版本記錄
 assets/
   logo.png
   bgm.mp3
   victory.mp3
-server.py          本機靜態伺服器（Python 標準庫）
-start.bat          Windows 啟動器
 camtest.html       攝影機診斷頁
 scoreboard.html    舊網址轉向 index.html
 ```
 
-`logs/` 與根目錄的原始圖片、PDF 不參與網站執行；`assets/` 才是網站使用的素材。
+根目錄的原始圖片、PDF 與 `logs/` 只保留在本機，已列於 `.gitignore`，不會部署；`assets/` 才是網站使用的素材。
 
 ## 疑難排解
 
-**連接埠 8000 被佔用**
+**GitHub Pages 更新後仍是舊畫面**
 
-關閉其他使用 8000 的程式，或修改 `server.py` 最上方的 `PORT`。
+- 先確認推送的是 `main` 分支。
+- 到 Repository → Actions 或 Settings → Pages 查看部署狀態。
+- 用 `Ctrl` + `F5` 強制重新整理。
 
 **攝影機無法開啟**
 
@@ -151,6 +171,7 @@ scoreboard.html    舊網址轉向 index.html
 - 在控制台按 `重新掃描`，重新選擇。
 - 兩場同時使用時，先降低到 720p；程式已自動優先嘗試。
 - 用 `camtest.html` 檢查每部攝影機是否送出真實畫面。
+- 確認使用 HTTPS 網址（GitHub Pages）或 `localhost`。
 
 **換到 GitHub Pages 後沒有資料**
 

@@ -2,32 +2,30 @@
 
 ## What this is
 
-Windows-friendly local scoreboard for an 8-team, 19-match SoccerBot tournament. Traditional Chinese UI. Static HTML/CSS/ES modules with no build step, package manager, or third-party dependencies.
+Windows-friendly static scoreboard for an 8-team, 19-match SoccerBot tournament. Traditional Chinese UI. Static HTML/CSS/ES modules with no build step, package manager, third-party dependencies, or server program.
 
 - `index.html` is the app entry point.
 - `js/app.js` wires overview, split setup, control panel, records, sync, and boot.
 - `js/state.js` owns defaults, localStorage migration, the bracket model, and backups.
-- `js/pane.js` owns one match pane: timer, score, camera, result card.
-- `js/keyboard.js`, `js/camera.js`, `js/audio.js`, `js/sync.js` are focused modules.
-- `server.py` is a Python-stdlib static server. It opens `http://localhost:8000`.
-- `start.bat` launches `server.py`, installing Python 3.13 via `winget` if needed.
+- `js/pane.js` owns one match pane: timer, penalty shootout clock, score, camera, result card.
+- `js/keyboard.js`, `js/camera.js`, `js/audio.js`, `js/sync.js`, `js/history.js` are focused modules.
 - `scoreboard.html` is only a redirect to `./` for old links.
+- `camtest.html` is a camera diagnostic page, not part of the app.
 
 ## Run and verify
 
-```powershell
-python server.py        # or: py -3 server.py
-```
-
-- Open http://localhost:8000. Do **not** switch between `localhost` and `127.0.0.1`: they are different localStorage origins.
+- GitHub Pages serves `index.html` from `main` / root: <https://embarrass9426.github.io/scoreboard/>. All paths are relative so project Pages subpaths work.
+- Do **not** add Python/Node server scripts to the repo. For local preview use any static HTTP server (e.g. VS Code Live Server) or the Pages URL; `file://` is blocked by ES-module CORS.
+- Do **not** switch between `localhost`, `127.0.0.1`, and the Pages URL: they are different localStorage origins.
 - No tests, lint, typecheck, CI, or build step.
-- Syntax check modules with `node --check js/<file>.js`; server with `python -m py_compile server.py`.
-- Smoke test: open two ready matches in `並行比賽`, start/pause both, score both panes with `A/S` and `K/L`, finish one, refresh, and confirm drafts/results persist.
-- GitHub Pages serves `index.html` directly. All paths are relative so project Pages subpaths work.
+- Optional syntax check: `node --check js/<file>.js`.
+- Smoke test: open two ready matches in `並行比賽`, start/pause both, score both panes with `A/S` and `K/L`, use `D/F` and `J/;` for +3, finish one, refresh, and confirm drafts/results persist.
+- Penalty test: set the match time to 1 second, run a 0:0 match to time-up, confirm the 5-second 十二碼 clock, shooter switching, and `勝出` recording `endedBy: 'penalty'`.
+- Full tournament test: play M01–M19 through the UI, draw the semifinal pairs after M09/M13/M14/M15, and confirm 19/19 finished with a champion.
 
 ## Storage and sync
 
-- All state is `localStorage["soccerbot-v2"]`; the server is stateless.
+- All state is `localStorage["soccerbot-v2"]`; the app is stateless.
 - Same browser/origin windows sync through `BroadcastChannel` (`js/sync.js`) with a `storage` fallback.
 - Different browsers, profiles, devices, or origins do not share data. Move data with `匯出備份` / `匯入備份` / `匯出歷史`.
 - For a live event, pick one origin (the GitHub Pages URL) and use only that one for the whole event: `soccerbot-v2` and the version history are per-origin, so switching between `localhost` and Pages looks like lost data.
