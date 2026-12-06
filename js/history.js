@@ -1,13 +1,12 @@
 // 版本記錄：每一次資料變更都留下一份完整快照。
-// 快照存在 IndexedDB（與 soccerbot-v2 的 localStorage 分開），
+// 快照存在 IndexedDB（與 soccerbot-v3 的 localStorage 分開），
 // 關閉頁面或重新開機後仍在；只有清除瀏覽器的網站資料才會一起消失。
 //
-// 這個模組刻意不 import state.js：快照以 JSON 字串傳入，
-// 由呼叫端負責序列化，避免兩邊互相依賴。
+// 新版賽制使用獨立的資料庫，避免把舊 19 場賽程的快照還原進新格式。
 
-export const FORMAT = 'soccerbot-history/v1';
+export const FORMAT = 'soccerbot-history/v3';
 
-const DB_NAME = 'soccerbot-history';
+const DB_NAME = 'soccerbot-history-v3';
 const DB_VERSION = 1;
 const META_STORE = 'commits';
 const SNAP_STORE = 'snapshots';

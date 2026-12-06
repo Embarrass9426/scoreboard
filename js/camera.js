@@ -89,7 +89,7 @@ export function cameraForSlot(slot, otherSlot = null, usedIds = null) {
 
   if (saved?.deviceId) {
     const exact = devices.find(d => d.deviceId === saved.deviceId);
-    if (exact) return exact;
+    if (exact && !used.has(exact.deviceId)) return exact;
   }
   if (saved?.label) {
     const byLabel = devices.find(d => d.label === saved.label && !used.has(d.deviceId));

@@ -2,15 +2,12 @@ import { db } from './state.js';
 
 let ctx = null;
 let bgmEl = null;
-let victoryEl = null;
 let lastTick = 0;
-let lastVictory = 0;
+let lastBuzz = 0;
 
 export function initAudio() {
   bgmEl = document.getElementById('bgm');
-  victoryEl = document.getElementById('victory');
   if (bgmEl) bgmEl.volume = 0.3;
-  if (victoryEl) victoryEl.volume = 0.8;
 }
 
 export function unlockAudio() {
@@ -48,20 +45,10 @@ export function tickSound() {
 }
 
 export function buzzer() {
-  beep(180, 1.2, 'sawtooth', 0.25);
-}
-
-export function victory() {
-  if (!db.settings.sfx || !canHear() || !victoryEl) return;
   const now = Date.now();
-  const delay = Math.max(0, 500 - (now - lastVictory));
-  lastVictory = now + delay;
-  setTimeout(() => {
-    try {
-      victoryEl.currentTime = 0;
-      victoryEl.play().catch(() => {});
-    } catch {}
-  }, delay);
+  if (now - lastBuzz < 200) return;
+  lastBuzz = now;
+  beep(180, 1.2, 'sawtooth', 0.25);
 }
 
 export function updateBgm(running) {

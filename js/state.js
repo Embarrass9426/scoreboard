@@ -1,12 +1,14 @@
 import { record as recordHistory } from './history.js';
 
-export const KEY = 'soccerbot-v2';
-export const BACKUP_KEY = 'soccerbot-v2-last-good';
-export const SAVED_KEY = 'soccerbot-v2-saved-at';
-export const PENALTY_SEC = 5;
+export const KEY = 'soccerbot-v3';
+export const OLD_KEY = 'soccerbot-v2';
+export const BACKUP_KEY = 'soccerbot-v3-last-good';
+export const SAVED_KEY = 'soccerbot-v3-saved-at';
+export const DEFAULT_MATCH_SEC = 8 * 60;
+export const MAX_POINTS = 999;
 
 // 這些變更會標成還原點，不會被自動精簡。
-const CHECKPOINT_TYPES = new Set(['result', 'resultDelete', 'semi', 'import', 'restore', 'reset', 'manual']);
+const CHECKPOINT_TYPES = new Set(['result', 'resultDelete', 'groups', 'import', 'restore', 'reset', 'manual']);
 
 export const PALETTE = [
   ['blue', '藍', '#1e90ff'],
@@ -24,38 +26,49 @@ export const HEX = Object.fromEntries(PALETTE.map(([key, , color]) => [key, colo
 export const DEF_COLORS = ['blue', 'red', 'green', 'yellow', 'purple', 'orange', 'pink', 'cyan'];
 export const label = i => String.fromCharCode(65 + i) + ' 隊';
 
-export const DEFS = [
-  { id: 'M01', round: '第一輪', a: { t: 0 }, b: { t: 1 } },
-  { id: 'M02', round: '第一輪', a: { t: 2 }, b: { t: 3 } },
-  { id: 'M03', round: '第一輪', a: { t: 4 }, b: { t: 5 } },
-  { id: 'M04', round: '第一輪', a: { t: 6 }, b: { t: 7 } },
-  { id: 'M05', round: '第二輪', a: { m: 'M01', w: 'W' }, b: { m: 'M02', w: 'W' } },
-  { id: 'M06', round: '第二輪', a: { m: 'M03', w: 'W' }, b: { m: 'M04', w: 'W' } },
-  { id: 'M07', round: '第二輪', a: { m: 'M01', w: 'L' }, b: { m: 'M02', w: 'L' } },
-  { id: 'M08', round: '第二輪', a: { m: 'M03', w: 'L' }, b: { m: 'M04', w: 'L' } },
-  { id: 'M09', round: '第三輪 · WWW／WWL', a: { m: 'M05', w: 'W' }, b: { m: 'M06', w: 'W' } },
-  { id: 'M10', round: '第三輪 · WLW／WLL', a: { m: 'M05', w: 'L' }, b: { m: 'M06', w: 'L' } },
-  { id: 'M11', round: '第三輪 · LWW／LWL', a: { m: 'M07', w: 'W' }, b: { m: 'M08', w: 'W' } },
-  { id: 'M12', round: '第三輪 · LLW／LLL', a: { m: 'M07', w: 'L' }, b: { m: 'M08', w: 'L' } },
-  { id: 'M13', round: '復活賽① · WWL vs LWL', a: { m: 'M09', w: 'L' }, b: { m: 'M11', w: 'L' } },
-  { id: 'M14', round: '復活賽② · WLW vs LLW', a: { m: 'M10', w: 'W' }, b: { m: 'M12', w: 'W' } },
-  { id: 'M15', round: '復活賽③ · LWW vs WLL', a: { m: 'M11', w: 'W' }, b: { m: 'M10', w: 'L' } },
-  { id: 'M16', round: '四強①', a: { s: 0 }, b: { s: 1 } },
-  { id: 'M17', round: '四強②', a: { s: 2 }, b: { s: 3 } },
-  { id: 'M18', round: '冠軍戰', a: { m: 'M16', w: 'W' }, b: { m: 'M17', w: 'W' } },
-  { id: 'M19', round: '季軍戰（可選）', a: { m: 'M16', w: 'L' }, b: { m: 'M17', w: 'L' }, optional: true }
+export const SESSIONS = [
+  { id: 'S1', label: '第一階段', matches: ['S1A', 'S1B'] },
+  { id: 'S2', label: '第二階段', matches: ['S2A', 'S2B'] },
+  { id: 'S3', label: '第三階段', matches: ['S3A'] },
+  { id: 'S4', label: '第四階段', matches: ['S4A'] }
 ];
+
+export const MATCHES = [
+  { id: 'S1A', session: 'S1', label: 'A 場' },
+  { id: 'S1B', session: 'S1', label: 'B 場' },
+  { id: 'S2A', session: 'S2', label: 'A 場' },
+  { id: 'S2B', session: 'S2', label: 'B 場' },
+  { id: 'S3A', session: 'S3', label: '決賽場' },
+  { id: 'S4A', session: 'S4', label: '遺材場' }
+];
+
+export const MATCH_IDS = MATCHES.map(match => match.id);
+export const MATCH_BY_ID = Object.fromEntries(MATCHES.map(match => [match.id, match]));
+export const SESSION_BY_ID = Object.fromEntries(SESSIONS.map(session => [session.id, session]));
+
+const emptyGroup = () => [null, null, null, null];
+
+export function defaultGroups() {
+  return {
+    S1A: [0, 1, 2, 3],
+    S1B: [4, 5, 6, 7],
+    S2A: emptyGroup(),
+    S2B: emptyGroup(),
+    S3A: emptyGroup(),
+    S4A: emptyGroup()
+  };
+}
 
 export function defaultDb() {
   return {
     teams: DEF_COLORS.map((color, i) => ({ name: label(i), color })),
     announcement: 'STEAM 未來工程師特訓營 · 足球機械人挑戰賽',
-    matchSec: 180,
+    matchSec: DEFAULT_MATCH_SEC,
+    groups: defaultGroups(),
     results: {},
     drafts: {},
-    semi: [],
     cameras: { left: null, right: null },
-    settings: { bgm: false, sfx: true, showKeys: true }
+    settings: { bgm: false, sfx: true }
   };
 }
 
@@ -74,35 +87,62 @@ function cleanCam(cam) {
   return { deviceId, label: camLabel };
 }
 
+export function cleanGroup(value) {
+  const slots = emptyGroup();
+  if (Array.isArray(value)) {
+    for (let i = 0; i < 4; i++) {
+      const raw = value[i];
+      const team = raw === null || raw === undefined || raw === '' ? NaN : Number(raw);
+      slots[i] = Number.isInteger(team) && team >= 0 && team < 8 ? team : null;
+    }
+  }
+  return slots;
+}
+
+export function groupTeams(id) {
+  return cleanGroup(db.groups[id]).filter(Number.isInteger);
+}
+
+export function isCompleteGroup(value) {
+  const slots = Array.isArray(value) ? value : [];
+  if (slots.length !== 4 || slots.some(team => !Number.isInteger(team))) return false;
+  return new Set(slots).size === 4;
+}
+
+export function sameGroup(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== 4 || b.length !== 4) return false;
+  return a.every((team, i) => team === b[i]);
+}
+
+function cleanPoints(value) {
+  return [0, 1, 2, 3].map(i => Math.max(0, Math.min(MAX_POINTS, Math.round(Number(value?.[i]) || 0))));
+}
+
 function cleanResult(result) {
   if (!result || typeof result !== 'object') return null;
-  const sa = Math.max(0, Math.min(99, Number(result.sa) || 0));
-  const sb = Math.max(0, Math.min(99, Number(result.sb) || 0));
-  const a = Number.isInteger(result.a) ? result.a : null;
-  const b = Number.isInteger(result.b) ? result.b : null;
-  const winner = Number.isInteger(result.winner) ? result.winner : null;
+  if (!isCompleteGroup(result.teams)) return null;
   return {
-    a,
-    b,
-    sa,
-    sb,
-    winner,
-    draw: winner === null,
+    teams: result.teams.map(Number),
+    points: cleanPoints(result.points),
     duration: Math.max(0, Number(result.duration) || 0),
-    endedBy: ['time', 'win', 'penalty'].includes(result.endedBy) ? result.endedBy : 'win',
-    events: Array.isArray(result.events) ? result.events.map(cleanEvent).filter(Boolean) : []
+    finishedAt: Number(result.finishedAt) || Date.now()
   };
 }
 
-function cleanEvent(event) {
-  if (!event || typeof event !== 'object') return null;
-  const delta = Number(event.delta);
+function cleanDraft(draft, db) {
+  if (!draft || typeof draft !== 'object') return null;
+  if (!isCompleteGroup(draft.teams)) return null;
+  const total = Math.max(1, Number(draft.total) || db.matchSec);
+  const remaining = Math.max(0, Number(draft.remaining ?? total) || 0);
+  const running = !!draft.running && Number.isFinite(Number(draft.endAt));
   return {
-    t: Math.max(0, Number(event.t) || 0),
-    team: Number.isInteger(event.team) ? event.team : null,
-    delta: delta < 0 ? -1 : delta === 3 ? 3 : 1,
-    sa: Math.max(0, Number(event.sa) || 0),
-    sb: Math.max(0, Number(event.sb) || 0)
+    teams: draft.teams.map(Number),
+    points: cleanPoints(draft.points),
+    total,
+    remaining,
+    started: !!draft.started,
+    running,
+    endAt: running ? Number(draft.endAt) : null
   };
 }
 
@@ -114,53 +154,61 @@ export function migrate(raw) {
     : base.teams;
   db.announcement = String(db.announcement ?? base.announcement).slice(0, 100);
   db.matchSec = Math.max(1, Math.min(99 * 60 + 59, Number(db.matchSec) || base.matchSec));
-  db.semi = Array.isArray(db.semi) ? db.semi.filter(Number.isInteger).slice(0, 4) : [];
+
+  db.groups = {};
+  for (const id of MATCH_IDS) {
+    db.groups[id] = cleanGroup(raw?.groups?.[id] ?? base.groups[id]);
+  }
 
   db.results = db.results && typeof db.results === 'object' ? db.results : {};
-  for (const [id, result] of Object.entries(db.results)) {
-    const clean = cleanResult(result);
+  for (const id of Object.keys(db.results)) {
+    if (!MATCH_BY_ID[id]) { delete db.results[id]; continue; }
+    const clean = cleanResult(db.results[id]);
     if (clean) db.results[id] = clean;
     else delete db.results[id];
   }
 
   db.drafts = db.drafts && typeof db.drafts === 'object' ? db.drafts : {};
-  for (const [id, draft] of Object.entries(db.drafts)) {
-    if (!draft || typeof draft !== 'object') { delete db.drafts[id]; continue; }
-    draft.sa = Math.max(0, Number(draft.sa) || 0);
-    draft.sb = Math.max(0, Number(draft.sb) || 0);
-    draft.events = Array.isArray(draft.events) ? draft.events.map(cleanEvent).filter(Boolean) : [];
-    draft.total = Math.max(1, Number(draft.total) || db.matchSec);
-    draft.remaining = Math.max(0, Number(draft.remaining ?? draft.total) || 0);
-    draft.started = !!draft.started;
-    draft.running = !!draft.running && Number.isFinite(Number(draft.endAt));
-    draft.endAt = draft.running ? Number(draft.endAt) : null;
-    draft.phase = draft.phase === 'penalty' ? 'penalty' : 'match';
-    if (draft.phase === 'penalty') {
-      const pen = draft.pen && typeof draft.pen === 'object' ? draft.pen : {};
-      draft.pen = {
-        remaining: Math.max(0, Number(pen.remaining ?? PENALTY_SEC) || 0),
-        running: !!pen.running && Number.isFinite(Number(pen.endAt)),
-        endAt: Number(pen.endAt) || null,
-        turn: Number(pen.turn) === 1 ? 1 : 0,
-        used: !!pen.used
-      };
-      if (!draft.pen.running) draft.pen.endAt = null;
-    } else {
-      delete draft.pen;
-    }
+  for (const id of Object.keys(db.drafts)) {
+    if (!MATCH_BY_ID[id]) { delete db.drafts[id]; continue; }
+    const clean = cleanDraft(db.drafts[id], db);
+    if (clean && sameGroup(clean.teams, db.groups[id])) db.drafts[id] = clean;
+    else delete db.drafts[id];
   }
 
   db.cameras = {
     left: cleanCam(db.cameras?.left),
     right: cleanCam(db.cameras?.right)
   };
-  if (!db.cameras.left && raw?.camLabel) db.cameras.left = { deviceId: '', label: String(raw.camLabel) };
 
-  db.settings = Object.assign({ bgm: false, sfx: true, showKeys: true }, db.settings || {});
+  db.settings = Object.assign({ bgm: false, sfx: true }, db.settings || {});
   db.settings.bgm = !!db.settings.bgm;
   db.settings.sfx = !!db.settings.sfx;
-  db.settings.showKeys = !!db.settings.showKeys;
   return db;
+}
+
+// 舊版是 19 場 1 對 1 賽程。新賽制只保留隊伍、顏色、攝影機與設定。
+export function migrateV2(raw) {
+  const base = defaultDb();
+  const old = raw && typeof raw === 'object' ? raw : {};
+  base.teams = Array.isArray(old.teams) && old.teams.length === 8
+    ? old.teams.map(cleanTeam)
+    : base.teams;
+  base.announcement = String(old.announcement ?? base.announcement).slice(0, 100);
+  base.cameras = {
+    left: cleanCam(old.cameras?.left),
+    right: cleanCam(old.cameras?.right)
+  };
+  base.settings = Object.assign({ bgm: false, sfx: true }, old.settings || {});
+  base.settings.bgm = !!base.settings.bgm;
+  base.settings.sfx = !!base.settings.sfx;
+  return base;
+}
+
+export function migrateAny(raw) {
+  if (!raw || typeof raw !== 'object') return defaultDb();
+  const looksV2 = !!raw.semi || Object.keys(raw.results || {}).some(id => /^M\d/.test(id));
+  return looksV2 ? migrateV2(raw) : migrate(raw);
 }
 
 export function loadDb() {
@@ -169,6 +217,12 @@ export function loadDb() {
     if (raw) return migrate(JSON.parse(raw));
   } catch (error) {
     console.warn('Could not load saved scoreboard data:', error);
+  }
+  try {
+    const old = localStorage.getItem(OLD_KEY);
+    if (old) return migrateV2(JSON.parse(old));
+  } catch (error) {
+    console.warn('Could not migrate old scoreboard data:', error);
   }
   return defaultDb();
 }
@@ -197,7 +251,6 @@ export function saveDb(action = {}) {
   try {
     const stored = localStorage.getItem(KEY);
     if (!action.remote && lastStoredRaw !== null && stored !== null && stored !== lastStoredRaw) {
-      // 等這次呼叫結束後才重新載入，避免在計分／計時流程中途拆掉面板。
       setTimeout(() => window.dispatchEvent(new CustomEvent('db-conflict')), 0);
       return false;
     }
@@ -230,19 +283,20 @@ export function actionLabel(action) {
   switch (action.type) {
     case 'result': return `${action.id} 賽果`;
     case 'resultDelete': return `${action.id} 刪除賽果`;
-    case 'draft':
-      if (!action.draft) return `${action.id} 清除`;
-      return `${action.id} ${action.draft.sa}:${action.draft.sb}`;
+    case 'draft': return `${action.id} 比分`;
+    case 'points': return `${action.id} 比分`;
+    case 'timer': return `${action.id} ${action.action === 'start' ? '開始' : action.action === 'pause' ? '暫停' : '重設'}`;
+    case 'groups': return `${action.session} 分組`;
     case 'teams': return '隊伍名稱／顏色';
     case 'announcement': return '字幕';
     case 'matchSec': return '比賽時間';
-    case 'semi': return '抽籤四強';
     case 'settings': return '設定';
     case 'cameras': return '攝影機';
     case 'all':
       if (action.action === 'start') return '兩場開始';
       if (action.action === 'pause') return '兩場暫停';
       return '兩場重設';
+    case 'init': return '建立新賽制資料';
     case 'import': return '匯入備份';
     case 'restore': return '還原版本';
     case 'reset': return '重設全部';
@@ -261,18 +315,12 @@ export function recordCheckpoint(label = '手動還原點') {
   });
 }
 
-// 還原舊版本時，進行中的計時器要停住；時間已到 0 的也要補回，
-// 否則開啟時會立刻判定比賽結束並寫入賽果。
+// 還原舊版本時，進行中的計時器要停住；時間已到 0 的也要補回。
 export function neutralizeTimers(next) {
   for (const draft of Object.values(next?.drafts || {})) {
     draft.running = false;
     draft.endAt = null;
     if (!(draft.remaining > 0)) draft.remaining = draft.total || defaultDb().matchSec;
-    if (draft.pen) {
-      draft.pen.running = false;
-      draft.pen.endAt = null;
-      if (!(draft.pen.remaining > 0)) draft.pen.remaining = PENALTY_SEC;
-    }
   }
   return next;
 }
@@ -319,7 +367,7 @@ export function exportDb() {
 export function importDb(text) {
   const parsed = JSON.parse(text);
   backupDb();
-  db = migrate(parsed);
+  db = migrateAny(parsed);
   saveDb({ type: 'import', force: true });
   return db;
 }
@@ -331,56 +379,212 @@ export function resetDb() {
   return db;
 }
 
+export function sameTeamSet(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== 4 || b.length !== 4) return false;
+  return [...a].sort((x, y) => x - y).join(',') === [...b].sort((x, y) => x - y).join(',');
+}
+
+function validResult(id) {
+  const result = db.results[id];
+  return result && sameGroup(result.teams, db.groups[id]) ? result : null;
+}
+
+function validDraft(id) {
+  const draft = db.drafts[id];
+  return draft && sameGroup(draft.teams, db.groups[id]) ? draft : null;
+}
+
+export function matchPoints(id, { includeDrafts = false } = {}) {
+  const result = validResult(id);
+  if (result) return { teams: result.teams, points: result.points, source: 'result' };
+  const draft = includeDrafts ? validDraft(id) : null;
+  if (draft) return { teams: draft.teams, points: draft.points, source: 'draft' };
+  return null;
+}
+
 export function model() {
   const out = {};
-  const resolve = ref => {
-    if (ref.t !== undefined) return ref.t;
-    if (ref.s !== undefined) {
-      const qualifiers = [out.M09?.winner, out.M13?.winner, out.M14?.winner, out.M15?.winner];
-      if (db.semi.length !== 4 || qualifiers.some(x => x === null || x === undefined)) return null;
-      const a = [...qualifiers].sort((x, y) => x - y).join(',');
-      const b = [...db.semi].sort((x, y) => x - y).join(',');
-      if (a !== b) return null;
-      return db.semi[ref.s] ?? null;
-    }
-    const match = out[ref.m];
-    if (!match || !match.finished) return null;
-    return ref.w === 'W' ? match.winner : match.loser;
-  };
-
-  for (const def of DEFS) {
-    const a = resolve(def.a);
-    const b = resolve(def.b);
-    const raw = db.results[def.id];
-    const finished = !!raw && a !== null && b !== null && raw.a === a && raw.b === b;
-    const winner = finished ? raw.winner : null;
+  for (const def of MATCHES) {
+    const slots = cleanGroup(db.groups[def.id]);
+    const teams = slots.filter(Number.isInteger);
+    const result = db.results[def.id] || null;
+    const finished = !!result && sameGroup(result.teams, slots);
+    const stale = !!result && !finished;
+    const draft = validDraft(def.id);
+    const points = finished
+      ? result.points
+      : draft
+        ? draft.points
+        : [0, 0, 0, 0];
     out[def.id] = {
       ...def,
-      a,
-      b,
+      slots,
+      teams,
+      complete: isCompleteGroup(slots),
       finished,
-      stale: !!raw && !finished,
-      r: finished ? raw : null,
-      winner,
-      loser: winner === null ? null : (winner === a ? b : a),
-      sa: finished ? raw.sa : 0,
-      sb: finished ? raw.sb : 0
+      stale,
+      result: finished ? result : null,
+      draft,
+      points,
+      duration: finished ? result.duration : 0
     };
   }
   return out;
 }
 
-export const teamName = i => i === null || i === undefined ? '待定' : db.teams[i]?.name || label(i);
-export const teamColor = i => i === null || i === undefined ? '#8a7a5a' : HEX[db.teams[i]?.color] || '#8a7a5a';
+function addPoints(rows, id, score, sessionId) {
+  if (!score) return;
+  score.teams.forEach((team, i) => {
+    const row = rows[team];
+    if (!row) return;
+    const value = score.points[i] || 0;
+    if (sessionId === 'S1') row.s1 += value;
+    if (sessionId === 'S2') row.s2 += value;
+    if (sessionId === 'S3') row.s3 += value;
+    if (sessionId === 'S4') row.s4 += value;
+    if (sessionId === 'S1' || sessionId === 'S2') {
+      row.total += value;
+      row.played += 1;
+    }
+    if (score.source === 'draft') row.live = true;
+  });
+}
+
+export function standings({ includeDrafts = false } = {}) {
+  const rows = db.teams.map((team, i) => ({
+    team: i,
+    s1: 0,
+    s2: 0,
+    s3: 0,
+    s4: 0,
+    total: 0,
+    played: 0,
+    live: false
+  }));
+  for (const session of SESSIONS) {
+    for (const id of session.matches) {
+      addPoints(rows, id, matchPoints(id, { includeDrafts }), session.id);
+    }
+  }
+  return rows.sort((a, b) => (b.total - a.total) || (a.team - b.team));
+}
+
+function orderByPoints(teams, pointsByTeam) {
+  return [...teams].sort((a, b) => (pointsByTeam[b] - pointsByTeam[a]) || (a - b));
+}
+
+function pointsByTeamForSession(sessionId) {
+  const map = {};
+  for (const id of SESSION_BY_ID[sessionId].matches) {
+    const score = matchPoints(id, { includeDrafts: true });
+    const teams = score?.teams || groupTeams(id);
+    teams.forEach((team, i) => {
+      map[team] = (map[team] || 0) + (score?.points[i] || 0);
+    });
+  }
+  return map;
+}
+
+export function autoGroups(sessionId) {
+  const def = SESSION_BY_ID[sessionId];
+  if (!def) return {};
+  if (sessionId === 'S1') {
+    return { S1A: [0, 1, 2, 3], S1B: [4, 5, 6, 7] };
+  }
+  if (sessionId === 'S2') {
+    const a = isCompleteGroup(db.groups.S1A) ? cleanGroup(db.groups.S1A) : [0, 1, 2, 3];
+    const b = isCompleteGroup(db.groups.S1B) ? cleanGroup(db.groups.S1B) : [4, 5, 6, 7];
+    const points = pointsByTeamForSession('S1');
+    const orderA = orderByPoints(a, points);
+    const orderB = orderByPoints(b, points);
+    return {
+      S2A: [orderA[0], orderA[3], orderB[1], orderB[2]],
+      S2B: [orderA[1], orderA[2], orderB[0], orderB[3]]
+    };
+  }
+  const order = standings({ includeDrafts: true }).map(row => row.team);
+  return {
+    S3A: order.slice(0, 4),
+    S4A: order.slice(4, 8)
+  };
+}
+
+export function autoGroupWarnings(sessionId) {
+  const warnings = [];
+  if (sessionId === 'S2') {
+    for (const id of ['S1A', 'S1B']) {
+      if (!isCompleteGroup(db.groups[id])) {
+        warnings.push(`${id} 尚未完成分組，第二階段只能作 provisional 建議。`);
+        continue;
+      }
+      const score = matchPoints(id, { includeDrafts: true });
+      const values = score ? score.points : [0, 0, 0, 0];
+      if (new Set(values).size !== values.length) warnings.push(`${id} 有同分隊伍，交換名單可能有多種排法，請手動確認。`);
+    }
+    if (!getSessionFinished('S1')) warnings.push('第一階段尚未全部結束，第二階段名單仍是暫定。');
+  }
+  if (sessionId === 'S3' || sessionId === 'S4') {
+    const sorted = standings({ includeDrafts: true });
+    if (sorted[3] && sorted[4] && sorted[3].total === sorted[4].total) {
+      warnings.push('第四名與第五名同分，請手動確認第三／四階段名單。');
+    }
+    if (!getSessionFinished('S2')) warnings.push('第二階段尚未全部結束，第三／四階段名單仍是暫定。');
+  }
+  return warnings;
+}
+
+export function getSessionFinished(sessionId) {
+  const def = SESSION_BY_ID[sessionId];
+  if (!def) return false;
+  const M = model();
+  return def.matches.every(id => M[id].finished);
+}
+
+export function groupIssues(sessionId, groups = db.groups) {
+  const def = SESSION_BY_ID[sessionId];
+  const issues = [];
+  if (!def) return issues;
+  const owners = new Map();
+  for (const id of def.matches) {
+    const slots = cleanGroup(groups[id]);
+    const teams = slots.filter(Number.isInteger);
+    if (teams.length !== 4) {
+      issues.push({ level: 'error', text: `${id} 需要剛好 4 隊。` });
+    }
+    const duplicates = teams.filter((team, i) => teams.indexOf(team) !== i);
+    if (duplicates.length) {
+      issues.push({ level: 'error', text: `${id} 有重複隊伍。` });
+    }
+    for (const team of teams) {
+      if (owners.has(team)) {
+        if (owners.get(team) !== id) {
+          issues.push({ level: 'error', text: `${teamName(team)} 同時出現在 ${owners.get(team)} 與 ${id}。` });
+        }
+      } else {
+        owners.set(team, id);
+      }
+    }
+  }
+  if ((sessionId === 'S1' || sessionId === 'S2') && owners.size !== 8) {
+    issues.push({ level: 'warn', text: '兩個場地應使用全部 8 隊，目前不是。' });
+  }
+  if (sessionId === 'S3' || sessionId === 'S4') {
+    const otherId = sessionId === 'S3' ? 'S4' : 'S3';
+    const otherTeams = new Set(groupTeams(`${otherId}A`));
+    const overlap = [...owners.keys()].filter(team => otherTeams.has(team));
+    if (overlap.length) {
+      issues.push({ level: 'warn', text: `${overlap.map(teamName).join('、')} 同時在第三與第四階段；仍可儲存。` });
+    }
+  }
+  return issues;
+}
 
 export function isPlayable(m) {
-  return !!m && !m.finished && !m.stale && m.a !== null && m.b !== null;
+  return !!m && m.complete && !m.finished;
 }
 
-export function readyMatches() {
-  const M = model();
-  return DEFS.map(d => M[d.id]).filter(isPlayable);
-}
+export const teamName = i => (i === null || i === undefined ? '待定' : db.teams[i]?.name || label(i));
+export const teamColor = i => (i === null || i === undefined ? '#8a7a5a' : HEX[db.teams[i]?.color] || '#8a7a5a');
 
 export function clone(value) {
   return JSON.parse(JSON.stringify(value));

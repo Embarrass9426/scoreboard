@@ -11,11 +11,11 @@
 <div id="overview">
   <div class="topbar">
     <img class="logo" alt="LuluLab" src="./assets/logo.png">
-    <span id="progress" class="progress"></span>
-    <span id="champion"></span>
+    <div class="titleBlock">
+      <h1>SoccerBot 賽事計分板</h1>
+      <span id="progress" class="progress"></span>
+    </div>
     <div class="tools">
-      <button id="splitBtn">並行比賽</button>
-      <button id="drawSemiBtn">🎲 抽籤四強</button>
       <button id="recordsBtn">📋 比賽記錄</button>
       <button id="openControl">⚙ 控制台</button>
     </div>
@@ -29,41 +29,38 @@
     </div>
   </div>
   <div id="announceBar" class="announce"></div>
-  <section id="focus"></section>
-  <div id="board" class="grid"></div>
+  <div id="sessionBoard" class="sessions"></div>
+  <section class="standingsSec">
+    <div class="standingsHead">
+      <h2>積分榜</h2>
+      <span class="hint">第一＋第二階段總分用於建議第三／四階段名單；* 表示進行中的暫計分數。</span>
+    </div>
+    <div id="standings"></div>
+  </section>
 </div>
 
 <div id="matchView" class="hidden">
-  <div id="panes"></div>
-  <div id="masterBar" class="hidden">
+  <div id="matchToolbar">
+    <button id="backBtn">← 返回總覽</button>
+    <b id="matchTitle"></b>
+    <div class="toolbarSpacer"></div>
+    <button id="panelToggle">隱藏分數</button>
+    <button id="panelMode">面板：合併</button>
     <button id="masterToggle" class="primary">開始兩場</button>
     <button id="masterReset">重設兩場</button>
-    <button id="bgmQuick">BGM 關</button>
-    <button id="backBtn">返回總覽</button>
     <span id="masterStatus"></span>
   </div>
+  <div id="panes"></div>
+  <div id="operatorPanel" class="hidden"></div>
 </div>
 
-<div id="splitSetup" class="modal hidden">
-  <div class="cpanel">
-    <div class="ph"><h2>並行比賽</h2><button id="closeSplit">關閉</button></div>
-    <div class="sec">
-      <h3>選擇兩場比賽</h3>
-      <div class="setupGrid">
-        <label>左場 <select id="splitMatchL"></select></label>
-        <label>右場 <select id="splitMatchR"></select></label>
-      </div>
-      <p id="splitMsg" class="hint"></p>
-    </div>
-    <div class="sec">
-      <h3>攝影機</h3>
-      <div class="setupGrid">
-        <label>左場 <select id="splitCamL"></select></label>
-        <label>右場 <select id="splitCamR"></select></label>
-      </div>
-      <p class="hint">兩場比賽共用同一份賽果資料，各自的計時器與計分獨立。</p>
-    </div>
-    <div class="row"><button id="startSplit" class="primary">開始並行</button></div>
+<div id="groupModal" class="modal hidden">
+  <div class="cpanel wide">
+    <div class="ph"><h2 id="groupTitle">分組設定</h2><button id="closeGroup">關閉</button></div>
+    <p id="groupHint" class="hint"></p>
+    <div id="groupFields" class="groupFields"></div>
+    <div class="row"><button id="autoGroup">依積分自動填入</button><button id="saveGroup" class="primary">儲存分組</button></div>
+    <div id="groupWarn" class="warnBox"></div>
   </div>
 </div>
 
@@ -87,6 +84,7 @@
         <input id="minIn" type="number" min="0" max="99" style="width:70px"> 分
         <input id="secIn" type="number" min="0" max="59" style="width:70px"> 秒
       </div>
+      <p class="hint">預設 8 分鐘。重設會回到這個時間。</p>
     </div>
 
     <div class="sec">
@@ -105,13 +103,12 @@
         <label class="check"><input id="bgmToggle" type="checkbox"> 背景音樂</label>
         <label class="check"><input id="sfxToggle" type="checkbox"> 音效</label>
       </div>
-      <p class="hint">背景音樂預設關閉，不會自動播放。</p>
+      <p class="hint">背景音樂預設關閉，不會自動播放。時間到會播放結束音效。</p>
     </div>
 
     <div class="sec">
       <h3>鍵盤快捷鍵</h3>
       <div id="keyHints" class="keyHints"></div>
-      <label class="check"><input id="keyHintsToggle" type="checkbox"> 在計分板上顯示快捷鍵提示</label>
     </div>
 
     <div class="sec">
@@ -136,7 +133,7 @@
         <button id="histExport">匯出歷史</button>
       </div>
       <div id="histList" class="histList"></div>
-      <p class="hint">每次計分、開始／暫停、匯入或重設都會自動記錄一個版本，保存在此瀏覽器的 IndexedDB，關閉頁面或重新開機後仍在。清除瀏覽器網站資料會一併清除，請定期「匯出歷史」。</p>
+      <p class="hint">每次計分、開始／暫停、換分組、匯入或重設都會自動記錄一個版本，保存在此瀏覽器的 IndexedDB。清除瀏覽器網站資料會一併清除，請定期「匯出歷史」。</p>
     </div>
   </div>
 </div>
@@ -147,13 +144,7 @@
   <div id="recDetail" class="hidden"></div>
 </div>
 
-<div id="winLayer" class="hidden">
-  <canvas id="fx"></canvas>
-  <div id="winText"></div>
-</div>
-
 <audio id="bgm" loop preload="none" src="./assets/bgm.mp3"></audio>
-<audio id="victory" preload="auto" src="./assets/victory.mp3"></audio>
 
 <script type="module" src="./js/app.js"></script>
 </body>
