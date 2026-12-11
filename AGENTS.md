@@ -56,7 +56,7 @@ Windows-friendly static scoreboard for an 8-team, four-session SoccerBot event. 
 
 ## UI conventions
 
-- Live panes show camera, timer, the `第 N / 4 段` label, a centered 3-2-1 countdown overlay (`.paneCount`), `開始／暫停`, `下一段`, `重設` only. No team names, scores, winners, banners, result overlays, fireworks, or victory sound. The match sounds are the last-30-second ticks, the end buzzer, and the 3-2-1 / `開始!` countdown beeps (BGM is opt-in in the console). Countdown beeps follow the 音效 setting.
+- Live panes show camera, timer, the `第 N / 4 段` label, a centered 3-2-1 countdown overlay (`.paneCount`), `開始／暫停`, `下一段`, `重設` only. No team names, scores, winners, banners, result overlays, fireworks, or victory sound. The match sounds are the last-30-second ticks, the time-up buzzer, the `segmentSound()` chime when `下一段` ends an interval, and the 3-2-1 / `開始!` countdown beeps (BGM is opt-in in the console). Countdown beeps follow the 音效 setting.
 - The awards slideshow (`#awardsShow`) is the only place that shows team names with places; it is a fullscreen overlay opened from the overview `🏆 頒獎` button. Keys: `→`/Space/Enter next, `←` prev, click the left half of the screen for prev and the right half for next, Esc back to the editor, then Esc closes.
 - Scores live in the operator panel: `合併` shows one panel for both matches; `分開` puts one under each pane. Both modes expose `開始兩場 / 暫停兩場 / 重設兩場`; the toolbar hides those controls for single-match sessions.
 - Score inputs are direct text/number fields; commit on `Enter` or blur. `重設` clears the timer and all four scores after confirmation.

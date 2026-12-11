@@ -76,6 +76,26 @@ export function tickSound() {
   beep(1200, 0.05, 'square', 0.06);
 }
 
+function tones(notes) {
+  if (!ctx || !db.settings.sfx || !canHear()) return;
+  const t0 = ctx.currentTime;
+  notes.forEach(([freq, start, duration]) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.2, t0 + start);
+    gain.gain.exponentialRampToValueAtTime(0.001, t0 + start + duration);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(t0 + start);
+    osc.stop(t0 + start + duration + 0.02);
+  });
+}
+
+export function segmentSound() {
+  tones([[784, 0, 0.18], [1046, 0.16, 0.35]]);
+}
+
 export function buzzer() {
   const now = Date.now();
   if (now - lastBuzz < 200) return;

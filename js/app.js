@@ -8,7 +8,7 @@ import {
 import { initAwards, openAwards, closeAwards, isAwardsOpen } from './awards.js';
 import * as historyStore from './history.js';
 import { MatchPane } from './pane.js';
-import { initAudio, refreshAudio, unlockAudio, countdownSound } from './audio.js';
+import { initAudio, refreshAudio, unlockAudio, countdownSound, segmentSound } from './audio.js';
 import { initCameras, refreshDevices, fillCameraSelect, findDevice, cameraForSlot } from './camera.js';
 import { createSync } from './sync.js';
 import { initKeyboard, KEY_HINTS } from './keyboard.js';
@@ -343,6 +343,7 @@ function onPaneSegment(pane, delta) {
   if (!reopenFinished([pane])) return;
   cancelCountdown([pane]);
   if (!pane.goSegment(delta)) return;
+  if (delta > 0) segmentSound();
   if (saveDb({ type: 'timer', id: pane.matchId, action: 'segment' }) === false) return;
   sync?.broadcast({ type: 'timer', id: pane.matchId });
   afterChange({ type: 'timer' });
