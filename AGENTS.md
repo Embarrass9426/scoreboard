@@ -10,7 +10,7 @@ Windows-friendly static scoreboard for an 8-team, four-session SoccerBot event. 
 - `js/pane.js` is one live pane: camera, countdown timer, start/pause/reset. It intentionally knows nothing about scores or teams; do not add scores to panes.
 - `js/keyboard.js` owns only `Space` (toggle), `O` (operator panel), and `Esc` (close/back). `Space`/`O` are ignored in fields and while a modal is open; `Esc` still closes overlays.
 - `js/camera.js`, `js/audio.js`, `js/sync.js`, `js/history.js` are focused modules.
-- `js/awards.js` owns the 頒獎 editor and fullscreen slideshow. Its order and team picks live only in memory (not in `db`, not synced); it reads `S3A` results/drafts for the ranking.
+- `js/awards.js` owns the 頒獎 editor and fullscreen slideshow. Its order and team picks live only in memory (not in `db`, not synced); it reads `S3A` results/drafts for the ranking. Runner-up slides fire `launch()` bursts from `js/fireworks.js` (canvas `#awFx`) and ding. The champion slide spins team names for `BUILD_MS` (9 s) with `drumRoll()`, then `landChampion()` plays `fanfare()` and a longer burst show. A `next` press during that build jumps straight to the landing; `prev` or a re-render cancels it.
 - `scoreboard.html` only redirects to `./`; `camtest.html` is a camera diagnostic page.
 - `assets/` is the only deployed media: `logo.png` and `bgm.mp3` are used, `victory.mp3` is currently unreferenced. Root screenshots, MP3s, the PDF, and `logs/` are local-only and gitignored; do not reference the root copies.
 

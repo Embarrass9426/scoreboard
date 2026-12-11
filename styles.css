@@ -570,6 +570,8 @@ input, select {
   color: #fff;
   background: radial-gradient(circle at 50% 35%, #26396b, var(--dark));
 }
+.awFx { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+.awTop, .awStage, .awBar { position: relative; z-index: 1; }
 .awTop {
   display: flex;
   justify-content: space-between;
@@ -593,13 +595,13 @@ input, select {
 }
 .awKicker { color: #ffb27a; font-size: clamp(16px, 2.6vh, 28px); letter-spacing: .2em; font-weight: 700; }
 .awMain { font-size: clamp(56px, 12vh, 150px); margin: 12px 0; font-weight: 900; }
-.awHint { color: #c9d3ea; font-size: clamp(14px, 2.2vh, 22px); }
 .awRank {
   font-size: clamp(90px, 22vh, 280px);
   font-weight: 900;
   line-height: 1;
   color: #ffd166;
   text-shadow: 0 6px 0 rgba(0, 0, 0, .35);
+  animation: awGlow 1.6s ease-in-out infinite;
 }
 .awEn { font-size: clamp(18px, 3vh, 36px); letter-spacing: .12em; color: #c9d3ea; margin-top: 6px; text-transform: uppercase; }
 .awTeam {
@@ -625,9 +627,18 @@ input, select {
 .awBar button:hover:not(:disabled) { background: rgba(255, 255, 255, .2); color: #fff; }
 .awIn { animation: awIn .7s cubic-bezier(.2, .8, .2, 1) both; }
 .awLate { animation: awIn .7s cubic-bezier(.2, .8, .2, 1) .55s both; }
+.awSlam { animation: awSlam .6s cubic-bezier(.2, .9, .3, 1.3) both; }
 @keyframes awIn {
   from { opacity: 0; transform: translateY(32px) scale(.94); }
   to { opacity: 1; transform: none; }
+}
+@keyframes awSlam {
+  from { opacity: 0; transform: scale(1.6); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes awGlow {
+  0%, 100% { text-shadow: 0 6px 0 rgba(0, 0, 0, .35), 0 0 24px rgba(255, 209, 102, .3); }
+  50% { text-shadow: 0 6px 0 rgba(0, 0, 0, .35), 0 0 70px rgba(255, 209, 102, .95); }
 }
 
 /* ---------- responsive ---------- */

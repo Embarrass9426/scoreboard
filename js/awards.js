@@ -1,4 +1,6 @@
 import { model, groupTeams, matchPoints, teamName, teamColor } from './state.js';
+import { drumRoll, ding, fanfare } from './audio.js';
+import { initFireworks, launch, clearFireworks } from './fireworks.js';
 
 const PLACES = [
   { rank: 1, name: '冠軍', en: 'Champion' },
@@ -15,6 +17,85 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
 let order = null;
 let step = 0;
 let showing = false;
+let timers = [];
+let drum = null;
+let building = false;
+let championTeam = null;
+
+const RUNNER_UP_BURSTS = [0.9, 1.4, 2.0, 2.6, 3.3];
+const BUILD_MS = 9000;
+const CHAMP_BURSTS = 18;
+
+const rand = (min, max) => min + Math.random() * (max - min);
+
+function later(ms, fn) {
+  timers.push(setTimeout(fn, ms));
+}
+
+function stopBuild() {
+  timers.forEach(clearTimeout);
+  timers = [];
+  if (drum) drum.stop();
+  drum = null;
+  building = false;
+}
+
+function cancelReveal() {
+  stopBuild();
+  championTeam = null;
+  clearFireworks();
+}
+
+function paintTeam(team) {
+  const dot = $('#awardsStage .tdot');
+  const name = $('#awardsStage .awName');
+  if (!dot || !name) return;
+  dot.style.setProperty('--c', teamColor(team));
+  name.textContent = teamName(team);
+}
+
+function runnerUpReveal() {
+  later(550, () => {
+    $('#awardsStage .awTeam')?.classList.add('awSlam');
+    ding();
+  });
+  RUNNER_UP_BURSTS.forEach(sec => later(sec * 1000, () => launch(rand(0.15, 0.85), rand(0.18, 0.45))));
+}
+
+function championReveal(team) {
+  const teams = groupTeams('S3A');
+  const names = teams.length ? teams : [team];
+  championTeam = team;
+  building = true;
+  drum = drumRoll(BUILD_MS / 1000);
+  const startAt = performance.now();
+  let i = 0;
+  const spin = () => {
+    const p = Math.min(1, (performance.now() - startAt) / BUILD_MS);
+    if (p >= 1) {
+      landChampion();
+      return;
+    }
+    paintTeam(names[i++ % names.length]);
+    later(70 + 330 * p * p, spin);
+  };
+  spin();
+}
+
+function landChampion() {
+  if (championTeam === null) return;
+  const team = championTeam;
+  stopBuild();
+  championTeam = null;
+  paintTeam(team);
+  $('#awardsStage .awTeam')?.classList.add('awSlam');
+  $('#awardsStage .awPtsBig')?.classList.remove('hidden');
+  fanfare();
+  launch(0.5, 0.3);
+  for (let i = 1; i <= CHAMP_BURSTS; i++) {
+    later(i * 350, () => launch(rand(0.1, 0.9), rand(0.12, 0.5)));
+  }
+}
 
 function rankedFinal() {
   const score = matchPoints('S3A', { includeDrafts: true });
@@ -78,18 +159,18 @@ function slideHTML(slide) {
     return `<div class="awIn">
       <div class="awKicker">SoccerBot 冠軍賽</div>
       <h1 class="awMain">頒獎典禮</h1>
-      <div class="awHint">點左半邊上一張、右半邊下一張；也可以用 ← → 鍵</div>
     </div>`;
   }
   const place = PLACES.find(p => p.rank === slide.rank);
   const points = rankedFinal().find(row => row.team === slide.team)?.points;
+  const hidePoints = slide.rank === 1 && slide.team !== null;
   return `<div class="awIn">
       <div class="awRank">${place.name}</div>
       <div class="awEn">${place.en}</div>
     </div>
     <div class="awLate">
-      <div class="awTeam"><i class="tdot" style="--c:${teamColor(slide.team)}"></i>${esc(teamName(slide.team))}</div>
-      ${points === undefined ? '' : `<div class="awPtsBig">冠軍賽 ${points} 分</div>`}
+      <div class="awTeam"><i class="tdot" style="--c:${teamColor(slide.team)}"></i><span class="awName">${esc(teamName(slide.team))}</span></div>
+      ${points === undefined ? '' : `<div class="awPtsBig${hidePoints ? ' hidden' : ''}">冠軍賽 ${points} 分</div>`}
     </div>`;
 }
 
@@ -98,14 +179,23 @@ function slides() {
 }
 
 function renderStage() {
+  cancelReveal();
   const list = slides();
   step = Math.max(0, Math.min(step, list.length - 1));
-  $('#awardsStage').innerHTML = slideHTML(list[step]);
+  const slide = list[step];
+  $('#awardsStage').innerHTML = slideHTML(slide);
   $('#awardsCount').textContent = `${step + 1} / ${list.length}`;
+  if (slide.kind !== 'place' || slide.team === null) return;
+  if (slide.rank === 1) championReveal(slide.team);
+  else runnerUpReveal();
 }
 
 function next() {
   if (!showing) return;
+  if (building) {
+    landChampion();
+    return;
+  }
   if (step < slides().length - 1) step += 1;
   renderStage();
 }
@@ -126,6 +216,7 @@ function startShow() {
 }
 
 function stopShow() {
+  cancelReveal();
   showing = false;
   $('#awardsShow').classList.add('hidden');
   openAwards();
@@ -150,6 +241,7 @@ export function closeAwards() {
 }
 
 export function initAwards() {
+  initFireworks($('#awFx'));
   $('#awardsRows').addEventListener('change', event => {
     const select = event.target.closest('select[data-aw-team]');
     if (!select) return;
