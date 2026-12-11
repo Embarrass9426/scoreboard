@@ -10,6 +10,7 @@ Windows-friendly static scoreboard for an 8-team, four-session SoccerBot event. 
 - `js/pane.js` is one live pane: camera, countdown timer, start/pause/reset. It intentionally knows nothing about scores or teams; do not add scores to panes.
 - `js/keyboard.js` owns only `Space` (toggle), `O` (operator panel), and `Esc` (close/back). `Space`/`O` are ignored in fields and while a modal is open; `Esc` still closes overlays.
 - `js/camera.js`, `js/audio.js`, `js/sync.js`, `js/history.js` are focused modules.
+- `js/awards.js` owns the 頒獎 editor and fullscreen slideshow. Its order and team picks live only in memory (not in `db`, not synced); it reads `S3A` results/drafts for the ranking.
 - `scoreboard.html` only redirects to `./`; `camtest.html` is a camera diagnostic page.
 - `assets/` is the only deployed media: `logo.png` and `bgm.mp3` are used, `victory.mp3` is currently unreferenced. Root screenshots, MP3s, the PDF, and `logs/` are local-only and gitignored; do not reference the root copies.
 
@@ -26,7 +27,7 @@ Windows-friendly static scoreboard for an 8-team, four-session SoccerBot event. 
 
 - Nothing persists automatically: mutate `db`, then call `saveDb(action)` and `sync?.broadcast(action)`; `commit(action, mutate)` does this for control-panel edits, while pane callbacks save `draft`/`timer` actions. If `saveDb()` returns `false` (`db-conflict`), stop and let the app reload.
 - `saveDb()` writes `localStorage["soccerbot-v3"]` and appends a full snapshot to the `soccerbot-history-v3` IndexedDB only when the serialized db changed or `force` is set; `remote` writes skip history. History is independent of localStorage and prunes oldest non-checkpoints at 800 commits / 24 MB.
-- `soccerbot-v3-last-good` is written before reset/import/restore/record-delete and is the `還原上次備份` source. `soccerbot-v2` is the retired 19-match bracket and must stay untouched; `loadDb()` copies teams, colors, cameras, settings, and announcement from it only when no valid `soccerbot-v3` exists. Default `matchSec` is 120 (2:00); existing saved dbs keep their stored `matchSec` until changed in 控制台 or reset.
+- `soccerbot-v3-last-good` is written before reset/import/restore/record-delete and is the `還原上次備份` source. `soccerbot-v2` is the retired 19-match bracket and must stay untouched; `loadDb()` copies teams, colors, cameras, settings, and announcement from it only when no valid `soccerbot-v3` exists. `matchSec` is the length of one segment, default 120 (2:00); existing saved dbs keep their stored `matchSec` (e.g. 480) until changed in 控制台 or reset.
 - Same-browser/origin tabs sync individual actions through `BroadcastChannel` (`js/sync.js`); `storage` is only a fallback when BroadcastChannel is unavailable. Receivers ignore the payload and call `setDb(loadDb())`, so do not live-merge whole databases. One operator should score a given match at a time.
 - A stale tab must not clobber newer data: `saveDb()` compares the stored raw string with what this tab last saw and dispatches `db-conflict` instead of writing.
 - `boot()` shows the recovery bar when `soccerbot-v3` is missing but IndexedDB history exists; in that state it deliberately skips init and URL routing. Keep that order or recovery data can be overwritten.
@@ -38,11 +39,13 @@ Windows-friendly static scoreboard for an 8-team, four-session SoccerBot event. 
 - Sessions: `S1`/`S2` have `A+B` matches; `S3`/`S4` have one. Each match has exactly four team indices in `db.groups[matchId]`; empty slots are `null`.
 - Display names: S3 is `冠軍賽` and S4 is `娛樂場`; the ids stay `S3`/`S4` in code and storage. Default team names are `一號隊`…`八號隊` (`label()`); `cleanTeam()` renames legacy `A 隊`-style names to these.
 - Standings show `–` only when a team has no S3/S4 result (`null`); a real 0 must render as `0`.
-- Record page `撤銷結束` deletes the result and puts its points and used time back into `db.drafts` (fully reset to `matchSec` if the time had run out). It is blocked for stale results.
+- Record page `撤銷結束` deletes the result and puts its points, segment, and time back into `db.drafts`; if the segment's time had fully run out it restarts that segment at full time. It is blocked for stale results.
+- `assets/school-logo.png` is the 聖公會聖本德中學 logo, downloaded from skhsbs.edu.hk; only the awards slideshow uses it.
 - S1 default groups: 0–3 and 4–7. S1/S2 need all 8 teams across their two matches; incomplete or duplicate groups block `進入`.
 - S2 auto formula sorts S1A and S1B by points and sets `S2A = A1 + A4 + B2 + B3`, `S2B = A2 + A3 + B1 + B4`. Sort direction does not change membership; ties are warned and editable.
 - S3/S4 auto groups use `standings({ includeDrafts: true })`: top four by S1+S2 total and the rest. S3 and S4 are independent; neither blocks the other. Overlap warns but is allowed.
-- `db.results[matchId] = { teams, points, duration, finishedAt }`; `db.drafts[matchId]` holds live `{ teams, points, total, remaining, started, running, endAt }`.
+- `db.results[matchId] = { teams, points, duration, segment, finishedAt }`; `db.drafts[matchId]` holds live `{ teams, points, total, remaining, segment, started, running, endAt }`. Build drafts with `newDraft()`, not inline objects.
+- Each match has `SEGMENT_COUNT` (4) segments of `matchSec` each, one per student. `draft.segment` is 1–4; `下一段` (`pane.nextSegment()`) is allowed only when not running and resets the clock to full, keeping points. `duration` on a result is total used across segments: `(segment-1)*total + (total-remaining)`.
 - `stale` compares a result's `teams` with the current group slot-for-slot (`sameGroup`), not as a set. Reordering the same four teams makes a result stale; `migrate()` drops drafts whose teams no longer match but keeps stale results, and changing groups deletes the draft. Stale results stay in records but are excluded from standings; after a group change the match can be replayed and `結束` overwrites the result.
 - `standings()` totals S1+S2 only; S3/S4 are shown separately. Default `standings()` ignores drafts; the overview and auto-group suggestions pass `includeDrafts: true`. Invalid/stale results are ignored.
 - Timers store absolute `endAt` epoch ms; `appTick()` (250 ms) calls `pane.tick(now)` and `buildCur()` recomputes remaining from `Date.now()`. Never decrement stored time in a tick. Timer range is 1s–99:59; `00:00` stops the clock and plays the buzzer but does not save a result — the operator must press `結束`.
@@ -51,7 +54,8 @@ Windows-friendly static scoreboard for an 8-team, four-session SoccerBot event. 
 
 ## UI conventions
 
-- Live panes show camera, timer, `開始／暫停`, `重設` only. No team names, scores, winners, banners, result overlays, fireworks, or victory sound. Last-30-second ticks and the end buzzer are the only match sounds (BGM is opt-in in the console).
+- Live panes show camera, timer, the `第 N / 4 段` label, `開始／暫停`, `下一段`, `重設` only. No team names, scores, winners, banners, result overlays, fireworks, or victory sound. Last-30-second ticks and the end buzzer are the only match sounds (BGM is opt-in in the console).
+- The awards slideshow (`#awardsShow`) is the only place that shows team names with places; it is a fullscreen overlay opened from the overview `🏆 頒獎` button. Keys: `→`/Space/Enter next, `←` prev, Esc back to the editor, then Esc closes.
 - Scores live in the operator panel: `合併` shows one panel for both matches; `分開` puts one under each pane. Both modes expose `開始兩場 / 暫停兩場 / 重設兩場`; the toolbar hides those controls for single-match sessions.
 - Score inputs are direct text/number fields; commit on `Enter` or blur. `重設` clears the timer and all four scores after confirmation.
 - Keep new copy in Traditional Chinese (`lang="zh-Hant"`), UTF-8 without BOM. Windows shells may render Chinese as mojibake; trust the Read tool rather than `Get-Content`/`rg` output and do not "fix" the encoding.

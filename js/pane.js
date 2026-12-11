@@ -1,4 +1,4 @@
-import { db, model } from './state.js';
+import { db, model, SEGMENT_COUNT } from './state.js';
 import { unlockAudio, tickSound, buzzer } from './audio.js';
 import { attachCamera, stopStream, cameraForSlot } from './camera.js';
 
@@ -12,9 +12,11 @@ function paneTemplate() {
       <video class="paneCam" autoplay playsinline muted></video>
       <div class="paneTimerWrap">
         <div class="paneTimer" contenteditable="true" spellcheck="false" title="點擊後輸入時間">08:00</div>
+        <div class="paneSeg"></div>
       </div>
       <div class="paneControls">
         <button data-act="start" class="primary">開始</button>
+        <button data-act="next">下一段</button>
         <button data-act="reset">重設</button>
       </div>
       <div class="camMsg"></div>
@@ -22,7 +24,7 @@ function paneTemplate() {
 }
 
 export class MatchPane {
-  constructor({ matchId, slot, isSplit, cameraId, onToggle, onReset, onChange, onTimeUp }) {
+  constructor({ matchId, slot, isSplit, cameraId, onToggle, onNext, onReset, onChange, onTimeUp }) {
     this.matchId = matchId;
     this.slot = slot;
     this.isSplit = !!isSplit;
@@ -30,6 +32,7 @@ export class MatchPane {
     this.stream = null;
     this.destroyed = false;
     this.onToggle = onToggle;
+    this.onNext = onNext;
     this.onReset = onReset;
     this.onChange = onChange;
     this.onTimeUp = onTimeUp;
@@ -44,7 +47,9 @@ export class MatchPane {
     this.refs = {
       stage: r.querySelector('.paneStage'),
       timer: r.querySelector('.paneTimer'),
+      seg: r.querySelector('.paneSeg'),
       start: r.querySelector('[data-act="start"]'),
+      next: r.querySelector('[data-act="next"]'),
       reset: r.querySelector('[data-act="reset"]'),
       video: r.querySelector('.paneCam'),
       camMsg: r.querySelector('.camMsg')
@@ -64,6 +69,7 @@ export class MatchPane {
         done: true,
         total: db.matchSec,
         remaining: 0,
+        segment: m.result?.segment || 1,
         running: false,
         started: true,
         endAt: null,
@@ -79,6 +85,7 @@ export class MatchPane {
     return {
       done: false,
       total,
+      segment: draft?.segment || 1,
       remaining: timedOut ? 0 : running ? Math.max(0, Math.ceil((draft.endAt - now) / 1000)) : saved,
       running,
       started: !!draft?.started,
@@ -92,6 +99,7 @@ export class MatchPane {
       unlockAudio();
       this.onToggle?.(this);
     });
+    this.refs.next.addEventListener('click', () => this.onNext?.(this));
     this.refs.reset.addEventListener('click', () => this.onReset?.(this));
 
     this.refs.timer.addEventListener('focus', () => {
@@ -187,11 +195,23 @@ export class MatchPane {
       points: [...points],
       total: this.cur.total,
       remaining: this.cur.remaining,
+      segment: this.cur.segment,
       started: this.cur.started,
       running: this.cur.running,
       endAt: this.cur.running ? this.cur.endAt : null
     };
     return db.drafts[this.matchId];
+  }
+
+  nextSegment() {
+    if (!this.cur || this.cur.done || this.cur.running || this.cur.segment >= SEGMENT_COUNT) return false;
+    this.cur.segment += 1;
+    this.cur.total = db.matchSec;
+    this.cur.remaining = db.matchSec;
+    this.cur.started = false;
+    this.persistDraft();
+    this.render();
+    return true;
   }
 
   startAt(at = Date.now()) {
@@ -223,6 +243,7 @@ export class MatchPane {
     if (!this.cur || this.cur.done) return null;
     this.cur.total = db.matchSec;
     this.cur.remaining = db.matchSec;
+    this.cur.segment = 1;
     this.cur.running = false;
     this.cur.endAt = null;
     this.cur.started = false;
@@ -258,8 +279,10 @@ export class MatchPane {
     this.refs.timer.contentEditable = c.done || c.started ? 'false' : 'true';
     this.refs.timer.classList.toggle('over', c.done || (!c.running && c.remaining === 0));
     this.refs.timer.classList.toggle('final', !c.done && c.started && c.remaining > 0 && c.remaining <= 30);
+    this.refs.seg.textContent = `第 ${c.segment} / ${SEGMENT_COUNT} 段`;
     this.refs.start.textContent = c.done ? '已結束' : c.running ? '暫停' : '開始';
     this.refs.start.disabled = c.done || (!c.running && c.remaining <= 0);
+    this.refs.next.disabled = c.done || c.running || c.segment >= SEGMENT_COUNT;
     this.refs.reset.disabled = c.done;
   }
 

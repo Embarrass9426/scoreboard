@@ -5,7 +5,7 @@ export const KEY_HINTS = [
 ];
 
 function blockedByOverlay() {
-  return ['control', 'groupModal', 'records'].some(id => {
+  return ['control', 'groupModal', 'records', 'awards', 'awardsShow'].some(id => {
     const el = document.getElementById(id);
     return el && !el.classList.contains('hidden');
   });

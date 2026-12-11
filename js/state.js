@@ -5,6 +5,7 @@ export const OLD_KEY = 'soccerbot-v2';
 export const BACKUP_KEY = 'soccerbot-v3-last-good';
 export const SAVED_KEY = 'soccerbot-v3-saved-at';
 export const DEFAULT_MATCH_SEC = 2 * 60;
+export const SEGMENT_COUNT = 4;
 export const MAX_POINTS = 999;
 
 // 這些變更會標成還原點，不會被自動精簡。
@@ -120,6 +121,8 @@ function cleanPoints(value) {
   return [0, 1, 2, 3].map(i => Math.max(0, Math.min(MAX_POINTS, Math.round(Number(value?.[i]) || 0))));
 }
 
+const cleanSegment = value => Math.max(1, Math.min(SEGMENT_COUNT, Number(value) || 1));
+
 function cleanResult(result) {
   if (!result || typeof result !== 'object') return null;
   if (!isCompleteGroup(result.teams)) return null;
@@ -127,6 +130,7 @@ function cleanResult(result) {
     teams: result.teams.map(Number),
     points: cleanPoints(result.points),
     duration: Math.max(0, Number(result.duration) || 0),
+    segment: cleanSegment(result.segment),
     finishedAt: Number(result.finishedAt) || Date.now()
   };
 }
@@ -142,9 +146,23 @@ function cleanDraft(draft, db) {
     points: cleanPoints(draft.points),
     total,
     remaining,
+    segment: cleanSegment(draft.segment),
     started: !!draft.started,
     running,
     endAt: running ? Number(draft.endAt) : null
+  };
+}
+
+export function newDraft(teams, points = [0, 0, 0, 0]) {
+  return {
+    teams: [...teams],
+    points: [...points],
+    total: db.matchSec,
+    remaining: db.matchSec,
+    segment: 1,
+    started: false,
+    running: false,
+    endAt: null
   };
 }
 
@@ -288,11 +306,11 @@ export function actionLabel(action) {
     case 'resultRevert': return `${action.id} 撤銷結束`;
     case 'draft': return `${action.id} 比分`;
     case 'points': return `${action.id} 比分`;
-    case 'timer': return `${action.id} ${action.action === 'start' ? '開始' : action.action === 'pause' ? '暫停' : '重設'}`;
+    case 'timer': return `${action.id} ${({ start: '開始', pause: '暫停', segment: '下一段' })[action.action] || '重設'}`;
     case 'groups': return `${action.session} 分組`;
     case 'teams': return '隊伍名稱／顏色';
     case 'announcement': return '字幕';
-    case 'matchSec': return '比賽時間';
+    case 'matchSec': return '每段時間';
     case 'settings': return '設定';
     case 'cameras': return '攝影機';
     case 'all':

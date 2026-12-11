@@ -3,8 +3,9 @@ import {
   label, teamName, teamColor, KEY, saveDb, loadDb, setDb, exportDb, importDb,
   resetDb, backupDb, restoreBackup, hasBackup, lastSavedAt, clone, migrate,
   neutralizeTimers, recordCheckpoint, autoGroups, autoGroupWarnings, groupIssues,
-  standings, isCompleteGroup, sameGroup, sameTeamSet, cleanGroup
+  standings, isCompleteGroup, sameGroup, sameTeamSet, cleanGroup, newDraft
 } from './state.js';
+import { initAwards, openAwards, closeAwards, isAwardsOpen } from './awards.js';
 import * as historyStore from './history.js';
 import { MatchPane } from './pane.js';
 import { initAudio, refreshAudio, unlockAudio } from './audio.js';
@@ -33,6 +34,7 @@ let groupDraft = null;
 async function boot() {
   initAudio();
   initKeyboard(handleKey);
+  initAwards();
   sync = createSync({
     onAction: applyRemote,
     onReload: onRemoteReload
@@ -245,6 +247,7 @@ function makePane(matchId, slot, isSplit, cameraId = null) {
     isSplit,
     cameraId,
     onToggle: onPaneToggle,
+    onNext: onPaneNext,
     onReset: onPaneReset,
     onChange: onPaneChange,
     onTimeUp: onPaneTimeUp
@@ -329,6 +332,13 @@ function onPaneToggle(pane) {
   afterChange({ type: 'timer' });
 }
 
+function onPaneNext(pane) {
+  if (!pane.nextSegment()) return;
+  if (saveDb({ type: 'timer', id: pane.matchId, action: 'segment' }) === false) return;
+  sync?.broadcast({ type: 'timer', id: pane.matchId });
+  afterChange({ type: 'timer' });
+}
+
 function onPaneReset(pane) {
   resetMatches([pane.matchId], pane);
 }
@@ -355,15 +365,7 @@ function resetMatches(ids, onlyPane = null) {
     const m = M[id];
     if (!m || !m.complete || m.finished) continue;
     if (pane) pane.resetTimer();
-    db.drafts[id] = {
-      teams: [...m.teams],
-      points: [0, 0, 0, 0],
-      total: db.matchSec,
-      remaining: db.matchSec,
-      started: false,
-      running: false,
-      endAt: null
-    };
+    db.drafts[id] = newDraft(m.teams);
     if (pane) pane.reload();
   }
   if (saveDb({ type: 'all', action: 'reset', note: `重設 ${labelText}` }) === false) return;
@@ -466,15 +468,7 @@ function ensureDraft(id) {
   if (!m || !m.complete) return null;
   let draft = db.drafts[id];
   if (!draft || !sameGroup(draft.teams, m.slots)) {
-    draft = {
-      teams: [...m.teams],
-      points: [0, 0, 0, 0],
-      total: db.matchSec,
-      remaining: db.matchSec,
-      started: false,
-      running: false,
-      endAt: null
-    };
+    draft = newDraft(m.teams);
     db.drafts[id] = draft;
   }
   return draft;
@@ -501,16 +495,19 @@ function endMatch(id) {
   const draft = m.draft || ensureDraft(id);
   const points = draft?.points ? [...draft.points] : [0, 0, 0, 0];
   let duration = 0;
+  let segment = 1;
   if (draft) {
     const remaining = draft.running && draft.endAt
       ? Math.max(0, Math.ceil((draft.endAt - Date.now()) / 1000))
       : draft.remaining;
-    duration = Math.max(0, draft.total - remaining);
+    segment = draft.segment || 1;
+    duration = Math.max(0, (segment - 1) * draft.total + (draft.total - remaining));
   }
   const result = {
     teams: [...m.teams],
     points,
     duration,
+    segment,
     finishedAt: Date.now()
   };
   db.results[id] = result;
@@ -736,18 +733,18 @@ function revertRecord() {
   if (!result || model()[id]?.stale) return;
   if (!confirm(`撤銷 ${id} 的結束？\n此賽果會刪除，比分回到計時畫面，可以重新比賽。`)) return;
   backupDb();
+  const total = db.matchSec;
+  const segment = result.segment || 1;
   const used = Math.max(0, result.duration || 0);
-  const remaining = used >= db.matchSec ? db.matchSec : db.matchSec - used;
+  const usedInSegment = Math.min(total, Math.max(0, used - (segment - 1) * total));
+  const remaining = total - usedInSegment > 0 ? total - usedInSegment : total;
   commit({ type: 'resultRevert', id }, () => {
     delete db.results[id];
     db.drafts[id] = {
-      teams: [...result.teams],
-      points: [...result.points],
-      total: db.matchSec,
+      ...newDraft(result.teams, result.points),
       remaining,
-      started: used > 0,
-      running: false,
-      endAt: null
+      segment,
+      started: used > 0
     };
   });
   recId = null;
@@ -999,6 +996,7 @@ function bindStatic() {
   });
 
   $('#recordsBtn').onclick = () => showRecords(null);
+  $('#awardsBtn').onclick = openAwards;
   $('#openControl').onclick = () => { renderControl(); $('#control').classList.remove('hidden'); };
   $('#closeControl').onclick = () => $('#control').classList.add('hidden');
 
@@ -1197,6 +1195,10 @@ function fillAllCameraSelects() {
 
 function handleKey(command) {
   if (command.action === 'escape') {
+    if (isAwardsOpen()) {
+      closeAwards();
+      return true;
+    }
     const openModal = ['groupModal', 'control', 'records'].find(id => {
       const el = document.getElementById(id);
       return el && !el.classList.contains('hidden');

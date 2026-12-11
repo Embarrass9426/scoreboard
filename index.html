@@ -16,6 +16,7 @@
       <span id="progress" class="progress"></span>
     </div>
     <div class="tools">
+      <button id="awardsBtn">🏆 頒獎</button>
       <button id="recordsBtn">📋 比賽記錄</button>
       <button id="openControl">⚙ 控制台</button>
     </div>
@@ -79,12 +80,12 @@
     </div>
 
     <div class="sec">
-      <h3>每場比賽時間</h3>
+      <h3>每段時間（每場 4 段）</h3>
       <div class="row">
         <input id="minIn" type="number" min="0" max="99" style="width:70px"> 分
         <input id="secIn" type="number" min="0" max="59" style="width:70px"> 秒
       </div>
-      <p class="hint">預設 8 分鐘。重設會回到這個時間。</p>
+      <p class="hint">預設 2 分鐘，即一位學生的時間。每場 4 段，計時結束後按「下一段」進入下一位；重設會回到第 1 段。</p>
     </div>
 
     <div class="sec">
@@ -142,6 +143,29 @@
   <div class="rec-top"><h2>📋 比賽記錄</h2><button id="recClose">← 返回總覽</button></div>
   <div id="recList"></div>
   <div id="recDetail" class="hidden"></div>
+</div>
+
+<div id="awards" class="modal hidden">
+  <div class="cpanel wide">
+    <div class="ph"><h2>🏆 頒獎設定</h2><button id="awardsClose">關閉</button></div>
+    <p class="hint">名次依冠軍賽積分預設。列表由上到下就是頒獎順序；可用 ▲▼ 調整順序，也可以改選隊伍。</p>
+    <div id="awardsRows" class="awRows"></div>
+    <div id="awardsWarn" class="warnBox"></div>
+    <div class="row"><button id="awardsReset">依積分重新排</button><button id="awardsPlay" class="primary">開始頒獎</button></div>
+  </div>
+</div>
+
+<div id="awardsShow" class="awShow hidden">
+  <div class="awTop">
+    <img src="./assets/logo.png" alt="LuluLab" class="awLogo">
+    <img src="./assets/school-logo.png" alt="聖公會聖本德中學" class="awLogo">
+  </div>
+  <div id="awardsStage" class="awStage"></div>
+  <div class="awBar">
+    <span id="awardsCount"></span>
+    <button id="awardsFull">全螢幕</button>
+    <button id="awardsExit">返回設定</button>
+  </div>
 </div>
 
 <audio id="bgm" loop preload="none" src="./assets/bgm.mp3"></audio>

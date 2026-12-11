@@ -262,6 +262,14 @@ input, select {
   pointer-events: auto;
 }
 #matchView.split .paneTimer { font-size: clamp(44px, 10vh, 170px); }
+.paneSeg {
+  margin-top: 4px;
+  font-size: clamp(14px, 2.4vh, 28px);
+  font-weight: 800;
+  color: #ffd9c4;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, .8);
+  letter-spacing: .06em;
+}
 .paneTimer.final { color: #ffd166; }
 .paneTimer.over { color: #ff5a4f; }
 .paneTimer[contenteditable="true"] { cursor: text; outline: none; border-bottom: 2px dashed transparent; }
@@ -510,6 +518,92 @@ input, select {
 .danger .hint { color: #d88a8a; }
 #recDel { background: #6b1d1d; border-color: #c33; color: #fff; }
 #recDel:hover:not(:disabled) { background: #8d2626; color: #fff; border-color: #e55; }
+
+/* ---------- awards ---------- */
+.awRows { display: grid; gap: 8px; margin-top: 12px; }
+.awRow {
+  display: grid;
+  grid-template-columns: 26px 64px minmax(0, 1fr) 80px auto auto;
+  gap: 8px;
+  align-items: center;
+  background: #f8faff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 8px 10px;
+}
+.awRow select { width: 100%; min-width: 0; }
+.awNo { font-weight: 800; color: var(--muted); }
+.awPlace { font-size: 17px; color: var(--brand-d); }
+.awPts { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+.awShow {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  color: #fff;
+  background: radial-gradient(circle at 50% 35%, #26396b, var(--dark));
+}
+.awTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 36px;
+  background: #fff;
+  border-bottom: 6px solid var(--brand);
+}
+.awLogo { height: clamp(44px, 9vh, 80px); width: auto; object-fit: contain; }
+.awStage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px;
+  cursor: pointer;
+  user-select: none;
+}
+.awKicker { color: #ffb27a; font-size: clamp(16px, 2.6vh, 28px); letter-spacing: .2em; font-weight: 700; }
+.awMain { font-size: clamp(56px, 12vh, 150px); margin: 12px 0; font-weight: 900; }
+.awHint { color: #c9d3ea; font-size: clamp(14px, 2.2vh, 22px); }
+.awRank {
+  font-size: clamp(90px, 22vh, 280px);
+  font-weight: 900;
+  line-height: 1;
+  color: #ffd166;
+  text-shadow: 0 6px 0 rgba(0, 0, 0, .35);
+}
+.awEn { font-size: clamp(18px, 3vh, 36px); letter-spacing: .12em; color: #c9d3ea; margin-top: 6px; text-transform: uppercase; }
+.awTeam {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  font-size: clamp(54px, 13vh, 180px);
+  font-weight: 900;
+  margin-top: 3vh;
+}
+.awTeam .tdot { width: .45em; height: .45em; border-width: 3px; }
+.awPtsBig { font-size: clamp(20px, 3.4vh, 40px); color: #c9d3ea; margin-top: 2vh; }
+.awBar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 20px;
+  background: rgba(0, 0, 0, .35);
+}
+.awBar span { margin-right: auto; color: #c9d3ea; font-weight: 700; font-variant-numeric: tabular-nums; }
+.awBar button { background: rgba(255, 255, 255, .1); color: #fff; border-color: rgba(255, 255, 255, .3); }
+.awBar button:hover:not(:disabled) { background: rgba(255, 255, 255, .2); color: #fff; }
+.awIn { animation: awIn .7s cubic-bezier(.2, .8, .2, 1) both; }
+.awLate { animation: awIn .7s cubic-bezier(.2, .8, .2, 1) .55s both; }
+@keyframes awIn {
+  from { opacity: 0; transform: translateY(32px) scale(.94); }
+  to { opacity: 1; transform: none; }
+}
 
 /* ---------- responsive ---------- */
 @media (max-width: 1000px) {
