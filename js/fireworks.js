@@ -41,11 +41,11 @@ export function launch(xFrac, yFrac) {
 
 function burst(x, y, color) {
   boomSound();
-  const count = 70 + Math.floor(Math.random() * 30);
+  const count = 120 + Math.floor(Math.random() * 40);
   const offset = Math.random() * 0.2;
   for (let i = 0; i < count; i++) {
     const angle = (i / count) * Math.PI * 2 + offset;
-    const speed = 120 + Math.random() * 240;
+    const speed = 90 + Math.random() * 130;
     particles.push({
       x,
       y,
@@ -65,7 +65,7 @@ function step(dt) {
     burst(rocket.x, rocket.targetY, rocket.color);
     return false;
   });
-  const drag = Math.pow(0.45, dt);
+  const drag = Math.pow(0.5, dt);
   particles = particles.filter(p => {
     p.life += dt;
     p.vx *= drag;
@@ -82,7 +82,7 @@ function draw() {
     ctx.globalAlpha = Math.max(0, 1 - p.life / p.max);
     ctx.fillStyle = p.color;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, 2.4, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, 3.4, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.globalAlpha = 1;
