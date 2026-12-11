@@ -41,7 +41,7 @@ Windows-friendly static scoreboard for an 8-team, four-session SoccerBot event. 
 - Display names: S3 is `冠軍賽` and S4 is `娛樂場`; the ids stay `S3`/`S4` in code and storage. Default team names are `一號隊`…`八號隊` (`label()`); `cleanTeam()` renames legacy `A 隊`-style names to these.
 - Standings show `–` only when a team has no S3/S4 result (`null`); a real 0 must render as `0`.
 - `revertResult(id)` (`撤銷結束`, from the record page, the operator panel's 撤銷結束, or any pane action on an ended match after a confirm) deletes the result and puts its points, segment, and time back into `db.drafts`; if the segment's time had fully run out it restarts that segment at full time. For stale results it rebuilds points by team against the current group (teams no longer in the group get 0).
-- `assets/school-logo.png` is the 聖公會聖本德中學 logo, downloaded from skhsbs.edu.hk; only the awards slideshow uses it.
+- `assets/school-logo.png` is the 聖公會聖本德中學 crest and Chinese name, cropped from the skhsbs.edu.hk logo. The source's English line is clipped at the right edge, so it was removed; only the awards slideshow uses it.
 - S1 default groups: 0–3 and 4–7. S1/S2 should use all 8 teams across their two matches; incomplete or duplicate groups only warn, and entering an incomplete session asks for confirmation.
 - S2 auto formula sorts S1A and S1B by points and sets `S2A = A1 + A4 + B2 + B3`, `S2B = A2 + A3 + B1 + B4`. Sort direction does not change membership; ties are warned and editable.
 - S3/S4 auto groups use `standings({ includeDrafts: true })`: top four by S1+S2 total and the rest. S3 and S4 are independent; neither blocks the other. Overlap warns but is allowed.

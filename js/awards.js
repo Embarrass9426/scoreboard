@@ -20,6 +20,7 @@ let showing = false;
 let timers = [];
 let drum = null;
 let building = false;
+let pendingChampion = false;
 let championTeam = null;
 
 const RUNNER_UP_BURSTS = [0.9, 1.4, 2.0, 2.6, 3.3];
@@ -42,6 +43,7 @@ function stopBuild() {
 
 function cancelReveal() {
   stopBuild();
+  pendingChampion = false;
   championTeam = null;
   clearFireworks();
 }
@@ -63,11 +65,15 @@ function runnerUpReveal() {
 }
 
 function championReveal(team) {
-  const teams = groupTeams('S3A');
-  const names = teams.length ? teams : [team];
+  const names = groupTeams('S3A');
   championTeam = team;
+  pendingChampion = true;
   building = true;
   drum = drumRoll(BUILD_MS / 1000);
+  if (team === null || names.length === 0) {
+    later(BUILD_MS, landChampion);
+    return;
+  }
   const startAt = performance.now();
   let i = 0;
   const spin = () => {
@@ -83,9 +89,10 @@ function championReveal(team) {
 }
 
 function landChampion() {
-  if (championTeam === null) return;
+  if (!pendingChampion) return;
   const team = championTeam;
   stopBuild();
+  pendingChampion = false;
   championTeam = null;
   paintTeam(team);
   $('#awardsStage .awTeam')?.classList.add('awSlam');
@@ -185,7 +192,7 @@ function renderStage() {
   const slide = list[step];
   $('#awardsStage').innerHTML = slideHTML(slide);
   $('#awardsCount').textContent = `${step + 1} / ${list.length}`;
-  if (slide.kind !== 'place' || slide.team === null) return;
+  if (slide.kind !== 'place') return;
   if (slide.rank === 1) championReveal(slide.team);
   else runnerUpReveal();
 }
