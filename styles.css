@@ -275,6 +275,30 @@ input, select {
 .paneTimer[contenteditable="true"] { cursor: text; outline: none; border-bottom: 2px dashed transparent; }
 .paneTimer[contenteditable="true"]:hover,
 .paneTimer[contenteditable="true"]:focus { border-bottom-color: rgba(255, 255, 255, .55); }
+.paneCount {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 5;
+}
+.paneCountNum {
+  font-size: clamp(120px, 44vh, 480px);
+  font-weight: 900;
+  line-height: 1;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 10px 0 rgba(0, 0, 0, .45), 0 0 46px rgba(230, 92, 43, .85);
+  animation: countPop .98s cubic-bezier(.2, .8, .2, 1) both;
+}
+@keyframes countPop {
+  0% { opacity: 0; transform: scale(1.9); }
+  22% { opacity: 1; transform: scale(1); }
+  78% { opacity: 1; transform: scale(.96); }
+  100% { opacity: 0; transform: scale(.6); }
+}
 .paneControls {
   position: absolute;
   left: 50%;

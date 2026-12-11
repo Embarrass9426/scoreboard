@@ -14,6 +14,7 @@ function paneTemplate() {
         <div class="paneTimer" contenteditable="true" spellcheck="false" title="點擊後輸入時間">08:00</div>
         <div class="paneSeg"></div>
       </div>
+      <div class="paneCount"></div>
       <div class="paneControls">
         <button data-act="start" class="primary">開始</button>
         <button data-act="next">下一段</button>
@@ -31,6 +32,8 @@ export class MatchPane {
     this.cameraId = cameraId || null;
     this.stream = null;
     this.destroyed = false;
+    this.counting = false;
+    this.countShown = '';
     this.onToggle = onToggle;
     this.onNext = onNext;
     this.onReset = onReset;
@@ -52,6 +55,7 @@ export class MatchPane {
       next: r.querySelector('[data-act="next"]'),
       reset: r.querySelector('[data-act="reset"]'),
       video: r.querySelector('.paneCam'),
+      count: r.querySelector('.paneCount'),
       camMsg: r.querySelector('.camMsg')
     };
 
@@ -203,6 +207,20 @@ export class MatchPane {
     return db.drafts[this.matchId];
   }
 
+  canStart() {
+    return !!this.cur && !this.cur.done && !this.cur.running && this.cur.remaining > 0;
+  }
+
+  setCountdown(value) {
+    this.counting = value !== null;
+    const shown = this.counting ? String(value) : '';
+    if (shown !== this.countShown) {
+      this.countShown = shown;
+      this.refs.count.innerHTML = shown ? `<span class="paneCountNum">${shown}</span>` : '';
+    }
+    this.renderTimer();
+  }
+
   nextSegment() {
     if (!this.cur || this.cur.done || this.cur.running || this.cur.segment >= SEGMENT_COUNT) return false;
     this.cur.segment += 1;
@@ -276,13 +294,13 @@ export class MatchPane {
     if (!this.cur) return;
     const c = this.cur;
     this.refs.timer.textContent = mmss(c.done ? 0 : c.remaining);
-    this.refs.timer.contentEditable = c.done || c.started ? 'false' : 'true';
+    this.refs.timer.contentEditable = c.done || c.started || this.counting ? 'false' : 'true';
     this.refs.timer.classList.toggle('over', c.done || (!c.running && c.remaining === 0));
     this.refs.timer.classList.toggle('final', !c.done && c.started && c.remaining > 0 && c.remaining <= 30);
     this.refs.seg.textContent = `第 ${c.segment} / ${SEGMENT_COUNT} 段`;
-    this.refs.start.textContent = c.done ? '已結束' : c.running ? '暫停' : '開始';
-    this.refs.start.disabled = c.done || (!c.running && c.remaining <= 0);
-    this.refs.next.disabled = c.done || c.running || c.segment >= SEGMENT_COUNT;
+    this.refs.start.textContent = c.done ? '已結束' : this.counting ? '取消' : c.running ? '暫停' : '開始';
+    this.refs.start.disabled = c.done || (!this.counting && !c.running && c.remaining <= 0);
+    this.refs.next.disabled = c.done || c.running || this.counting || c.segment >= SEGMENT_COUNT;
     this.refs.reset.disabled = c.done;
   }
 

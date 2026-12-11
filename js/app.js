@@ -306,6 +306,7 @@ function openSession(sessionId, { fromUrl = false } = {}) {
 }
 
 function closeSession(showOverview = true) {
+  countdown = null;
   session.panes.forEach(p => p.destroy());
   session = { id: null, ids: [], panes: [], panelOpen: true };
   $('#panes').innerHTML = '';
@@ -325,14 +326,22 @@ function backToOverview() {
 
 function onPaneToggle(pane) {
   unlockAudio();
-  const changed = pane.toggle();
-  if (!changed || !pane.cur) return;
-  if (saveDb({ type: 'timer', id: pane.matchId, action: pane.cur.running ? 'start' : 'pause' }) === false) return;
+  if (countdown?.panes.includes(pane)) {
+    cancelCountdown([pane]);
+    return;
+  }
+  if (!pane.cur?.running) {
+    beginCountdown([pane]);
+    return;
+  }
+  if (!pane.pauseAt()) return;
+  if (saveDb({ type: 'timer', id: pane.matchId, action: 'pause' }) === false) return;
   sync?.broadcast({ type: 'timer', id: pane.matchId });
   afterChange({ type: 'timer' });
 }
 
 function onPaneNext(pane) {
+  cancelCountdown([pane]);
   if (!pane.nextSegment()) return;
   if (saveDb({ type: 'timer', id: pane.matchId, action: 'segment' }) === false) return;
   sync?.broadcast({ type: 'timer', id: pane.matchId });
@@ -358,6 +367,7 @@ function onPaneTimeUp(pane) {
 function resetMatches(ids, onlyPane = null) {
   const labelText = ids.join('、');
   if (!confirm(`重設 ${labelText}？計時器與四隊分數會歸零。`)) return;
+  cancelCountdown(session.panes.filter(p => ids.includes(p.matchId)));
   backupDb();
   const M = model();
   for (const id of ids) {
@@ -377,16 +387,71 @@ function resetMatches(ids, onlyPane = null) {
 function masterToggle() {
   if (!session.panes.length) return;
   unlockAudio();
+  if (countdown) {
+    cancelCountdown();
+    return;
+  }
   const at = Date.now();
   const shouldPause = anyRunning();
-  session.panes.forEach(pane => {
-    if (shouldPause) pane.pauseAt(at);
-    else pane.startAt(at);
-  });
-  const action = shouldPause ? 'pause' : 'start';
-  if (saveDb({ type: 'all', action }) === false) return;
-  sync?.broadcast({ type: 'all', action, at });
+  if (!shouldPause) {
+    beginCountdown(session.panes);
+    return;
+  }
+  session.panes.forEach(pane => pane.pauseAt(at));
+  if (saveDb({ type: 'all', action: 'pause' }) === false) return;
+  sync?.broadcast({ type: 'all', action: 'pause', at });
   afterChange({ type: 'all' });
+}
+
+const COUNTDOWN_MS = 3000;
+let countdown = null;
+
+function beginCountdown(panes) {
+  if (countdown) cancelCountdown();
+  const ready = panes.filter(pane => pane.canStart());
+  if (!ready.length) return;
+  countdown = { endsAt: Date.now() + COUNTDOWN_MS, panes: ready };
+  updateCountdown(Date.now());
+  updateMatchToolbar();
+}
+
+function cancelCountdown(panes = null) {
+  if (!countdown) return;
+  const targets = panes ? countdown.panes.filter(pane => panes.includes(pane)) : countdown.panes;
+  if (!targets.length) return;
+  targets.forEach(pane => pane.setCountdown(null));
+  countdown.panes = countdown.panes.filter(pane => !targets.includes(pane));
+  if (!countdown.panes.length) countdown = null;
+  updateMatchToolbar();
+}
+
+function updateCountdown(now) {
+  if (!countdown) return;
+  const value = Math.ceil((countdown.endsAt - now) / 1000);
+  countdown.panes.forEach(pane => pane.setCountdown(value));
+}
+
+function finishCountdown() {
+  const { endsAt, panes } = countdown;
+  countdown = null;
+  const started = panes.filter(pane => {
+    pane.setCountdown(null);
+    return pane.startAt(endsAt);
+  });
+  if (!started.length) {
+    updateMatchToolbar();
+    return;
+  }
+  if (session.panes.length === 2) {
+    if (saveDb({ type: 'all', action: 'start' }) === false) return;
+    sync?.broadcast({ type: 'all', action: 'start', at: endsAt });
+    afterChange({ type: 'all' });
+    return;
+  }
+  const id = started[0].matchId;
+  if (saveDb({ type: 'timer', id, action: 'start' }) === false) return;
+  sync?.broadcast({ type: 'timer', id });
+  afterChange({ type: 'timer' });
 }
 
 function masterReset() {
@@ -492,6 +557,7 @@ function endMatch(id) {
   const m = model()[id];
   if (!m || !m.complete || m.finished) return;
   if (!confirm(`結束 ${id} 並記錄目前四隊分數？`)) return;
+  cancelCountdown(session.panes.filter(p => p.matchId === id));
   const draft = m.draft || ensureDraft(id);
   const points = draft?.points ? [...draft.points] : [0, 0, 0, 0];
   let duration = 0;
@@ -527,7 +593,7 @@ function updateMatchToolbar() {
   $('#masterReset').classList.toggle('hidden', !split);
   $('#panelToggle').textContent = session.panelOpen ? '隱藏分數' : '顯示分數';
   $('#panelMode').textContent = panelMode === 'combined' ? '面板：合併' : '面板：分開';
-  $('#masterToggle').textContent = anyRunning() ? '暫停兩場' : '開始兩場';
+  $('#masterToggle').textContent = countdown ? '取消倒數' : anyRunning() ? '暫停兩場' : '開始兩場';
   $('#masterToggle').disabled = !session.panes.length || session.panes.every(p => p.cur?.done);
   $('#masterReset').disabled = !session.panes.length || session.panes.every(p => p.cur?.done);
   const status = session.ids.map(id => {
@@ -1229,6 +1295,10 @@ function handleKey(command) {
 
 function appTick() {
   const now = Date.now();
+  if (countdown) {
+    if (now >= countdown.endsAt) finishCountdown();
+    else updateCountdown(now);
+  }
   session.panes.forEach(p => p.tick(now));
   refreshAudio(anyRunning());
 }
