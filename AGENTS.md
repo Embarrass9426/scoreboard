@@ -26,7 +26,7 @@ Windows-friendly static scoreboard for an 8-team, four-session SoccerBot event. 
 
 - Nothing persists automatically: mutate `db`, then call `saveDb(action)` and `sync?.broadcast(action)`; `commit(action, mutate)` does this for control-panel edits, while pane callbacks save `draft`/`timer` actions. If `saveDb()` returns `false` (`db-conflict`), stop and let the app reload.
 - `saveDb()` writes `localStorage["soccerbot-v3"]` and appends a full snapshot to the `soccerbot-history-v3` IndexedDB only when the serialized db changed or `force` is set; `remote` writes skip history. History is independent of localStorage and prunes oldest non-checkpoints at 800 commits / 24 MB.
-- `soccerbot-v3-last-good` is written before reset/import/restore/record-delete and is the `還原上次備份` source. `soccerbot-v2` is the retired 19-match bracket and must stay untouched; `loadDb()` copies teams, colors, cameras, settings, and announcement from it only when no valid `soccerbot-v3` exists. Default `matchSec` is 480 (8:00).
+- `soccerbot-v3-last-good` is written before reset/import/restore/record-delete and is the `還原上次備份` source. `soccerbot-v2` is the retired 19-match bracket and must stay untouched; `loadDb()` copies teams, colors, cameras, settings, and announcement from it only when no valid `soccerbot-v3` exists. Default `matchSec` is 120 (2:00); existing saved dbs keep their stored `matchSec` until changed in 控制台 or reset.
 - Same-browser/origin tabs sync individual actions through `BroadcastChannel` (`js/sync.js`); `storage` is only a fallback when BroadcastChannel is unavailable. Receivers ignore the payload and call `setDb(loadDb())`, so do not live-merge whole databases. One operator should score a given match at a time.
 - A stale tab must not clobber newer data: `saveDb()` compares the stored raw string with what this tab last saw and dispatches `db-conflict` instead of writing.
 - `boot()` shows the recovery bar when `soccerbot-v3` is missing but IndexedDB history exists; in that state it deliberately skips init and URL routing. Keep that order or recovery data can be overwritten.
@@ -36,6 +36,9 @@ Windows-friendly static scoreboard for an 8-team, four-session SoccerBot event. 
 ## Match model and invariants
 
 - Sessions: `S1`/`S2` have `A+B` matches; `S3`/`S4` have one. Each match has exactly four team indices in `db.groups[matchId]`; empty slots are `null`.
+- Display names: S3 is `冠軍賽` and S4 is `娛樂場`; the ids stay `S3`/`S4` in code and storage. Default team names are `一號隊`…`八號隊` (`label()`); `cleanTeam()` renames legacy `A 隊`-style names to these.
+- Standings show `–` only when a team has no S3/S4 result (`null`); a real 0 must render as `0`.
+- Record page `撤銷結束` deletes the result and puts its points and used time back into `db.drafts` (fully reset to `matchSec` if the time had run out). It is blocked for stale results.
 - S1 default groups: 0–3 and 4–7. S1/S2 need all 8 teams across their two matches; incomplete or duplicate groups block `進入`.
 - S2 auto formula sorts S1A and S1B by points and sets `S2A = A1 + A4 + B2 + B3`, `S2B = A2 + A3 + B1 + B4`. Sort direction does not change membership; ties are warned and editable.
 - S3/S4 auto groups use `standings({ includeDrafts: true })`: top four by S1+S2 total and the rest. S3 and S4 are independent; neither blocks the other. Overlap warns but is allowed.

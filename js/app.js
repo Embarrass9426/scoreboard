@@ -102,7 +102,7 @@ function afterChange(action = {}) {
   updateMatchToolbar();
   refreshAudio(anyRunning());
   scheduleHistory();
-  if (['teams', 'settings', 'cameras', 'result', 'resultDelete', 'timer', 'all', 'groups'].includes(action.type)) {
+  if (['teams', 'settings', 'cameras', 'result', 'resultDelete', 'resultRevert', 'timer', 'all', 'groups'].includes(action.type)) {
     session.panes.forEach(p => p.reload());
     renderOperatorPanels();
   }
@@ -227,11 +227,11 @@ function renderStandings() {
     <td class="num">${row.s1}</td>
     <td class="num">${row.s2}</td>
     <td class="num total">${row.total}</td>
-    <td class="num">${row.s3 || '–'}</td>
-    <td class="num">${row.s4 || '–'}</td>
+    <td class="num">${row.s3 ?? '–'}</td>
+    <td class="num">${row.s4 ?? '–'}</td>
   </tr>`).join('');
   $('#standings').innerHTML = `<table class="tbl">
-    <thead><tr><th>#</th><th>隊伍</th><th>第一階段</th><th>第二階段</th><th>合計</th><th>第三階段</th><th>第四階段</th></tr></thead>
+    <thead><tr><th>#</th><th>隊伍</th><th>第一階段</th><th>第二階段</th><th>合計</th><th>冠軍賽</th><th>娛樂場</th></tr></thead>
     <tbody>${body}</tbody>
   </table>`;
 }
@@ -556,10 +556,10 @@ function openGroupModal(sessionId) {
   }
   $('#groupTitle').textContent = `${def.label} · 分組設定`;
   $('#groupHint').textContent = sessionId === 'S1'
-    ? '預設 A 隊、B 隊、C 隊、D 隊在 A 場；E–H 隊在 B 場。每場四隊，兩場不可重複。'
+    ? '預設一至四號隊在 A 場；五至八號隊在 B 場。每場四隊，兩場不可重複。'
     : sessionId === 'S2'
       ? '預設依第一階段分數交換：S2A = S1A 第 1/4 名 + S1B 第 2/3 名；S2B 為其餘隊伍。所有欄位都可手動改。'
-      : '預設依第一、二階段總分選出前四隊與其餘四隊。第三、四階段可獨立開始，不必等另一階段完成。';
+      : '預設依第一、二階段總分選出前四隊（冠軍賽）與其餘四隊（娛樂場）。兩場可獨立開始，不必等另一場完成。';
   renderGroupFields();
   $('#groupModal').classList.remove('hidden');
 }
@@ -706,7 +706,8 @@ function renderRecordDetail() {
       <span>四隊分數</span><span class="recTeams">${rows}</span>
       <span>用時</span><span class="row"><input id="recDur" value="${mmss(d.duration)}" style="width:100px"> <span class="hint">分:秒</span></span>
     </div>
-    <div class="row" style="margin-top:16px"><button id="recSave" class="primary">儲存變更</button><span id="recMsg"></span></div>
+    <div class="row" style="margin-top:16px"><button id="recSave" class="primary">儲存變更</button><button id="recRevert" ${m.stale ? 'disabled' : ''}>撤銷結束（回到計時）</button><span id="recMsg"></span></div>
+    <div class="hint">撤銷會刪除此賽果，比分與已用時間回到計時畫面，可以繼續比賽。</div>
     <div class="danger"><div class="row"><b>危險操作</b></div><div class="hint">刪除後無法復原。</div><div class="row"><button id="recDel">刪除此記錄</button></div></div>`;
   setRecMsg(recDirty ? 'dirty' : '');
 }
@@ -729,6 +730,33 @@ function saveRecord() {
   renderOverview();
 }
 
+function revertRecord() {
+  const id = recId;
+  const result = db.results[id];
+  if (!result || model()[id]?.stale) return;
+  if (!confirm(`撤銷 ${id} 的結束？\n此賽果會刪除，比分回到計時畫面，可以重新比賽。`)) return;
+  backupDb();
+  const used = Math.max(0, result.duration || 0);
+  const remaining = used >= db.matchSec ? db.matchSec : db.matchSec - used;
+  commit({ type: 'resultRevert', id }, () => {
+    delete db.results[id];
+    db.drafts[id] = {
+      teams: [...result.teams],
+      points: [...result.points],
+      total: db.matchSec,
+      remaining,
+      started: used > 0,
+      running: false,
+      endAt: null
+    };
+  });
+  recId = null;
+  recDraft = null;
+  recDirty = false;
+  renderRecords();
+  renderOverview();
+}
+
 function deleteRecord() {
   if (!confirm(`確定刪除 ${recId} 的比賽記錄？`)) return;
   if (!confirm('最後確認：此記錄會被永久刪除。')) return;
@@ -744,7 +772,7 @@ function deleteRecord() {
 function renderControl() {
   if (!$('#control')) return;
   $('#teamsEdit').innerHTML = db.teams.map((team, i) => `<div class="trow">
-    <span>${String.fromCharCode(65 + i)}</span>
+    <span>${i + 1}</span>
     <input data-tn="${i}" value="${esc(team.name)}" maxlength="32">
     <select data-tc="${i}">${PALETTE.map(([key, name]) => `<option value="${key}" ${key === team.color ? 'selected' : ''}>${name}</option>`).join('')}</select>
   </div>`).join('');
@@ -1136,6 +1164,7 @@ function bindStatic() {
     if (!button) return;
     if (button.id === 'recBack') return showRecords(null);
     if (button.id === 'recSave') return saveRecord();
+    if (button.id === 'recRevert') return revertRecord();
     if (button.id === 'recDel') return deleteRecord();
   });
 

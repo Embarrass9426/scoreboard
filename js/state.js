@@ -4,11 +4,11 @@ export const KEY = 'soccerbot-v3';
 export const OLD_KEY = 'soccerbot-v2';
 export const BACKUP_KEY = 'soccerbot-v3-last-good';
 export const SAVED_KEY = 'soccerbot-v3-saved-at';
-export const DEFAULT_MATCH_SEC = 8 * 60;
+export const DEFAULT_MATCH_SEC = 2 * 60;
 export const MAX_POINTS = 999;
 
 // 這些變更會標成還原點，不會被自動精簡。
-const CHECKPOINT_TYPES = new Set(['result', 'resultDelete', 'groups', 'import', 'restore', 'reset', 'manual']);
+const CHECKPOINT_TYPES = new Set(['result', 'resultDelete', 'resultRevert', 'groups', 'import', 'restore', 'reset', 'manual']);
 
 export const PALETTE = [
   ['blue', '藍', '#1e90ff'],
@@ -24,13 +24,14 @@ export const PALETTE = [
 
 export const HEX = Object.fromEntries(PALETTE.map(([key, , color]) => [key, color]));
 export const DEF_COLORS = ['blue', 'red', 'green', 'yellow', 'purple', 'orange', 'pink', 'cyan'];
-export const label = i => String.fromCharCode(65 + i) + ' 隊';
+const TEAM_NUMERALS = ['一', '二', '三', '四', '五', '六', '七', '八'];
+export const label = i => `${TEAM_NUMERALS[i] ?? i + 1}號隊`;
 
 export const SESSIONS = [
   { id: 'S1', label: '第一階段', matches: ['S1A', 'S1B'] },
   { id: 'S2', label: '第二階段', matches: ['S2A', 'S2B'] },
-  { id: 'S3', label: '第三階段', matches: ['S3A'] },
-  { id: 'S4', label: '第四階段', matches: ['S4A'] }
+  { id: 'S3', label: '冠軍賽', matches: ['S3A'] },
+  { id: 'S4', label: '娛樂場', matches: ['S4A'] }
 ];
 
 export const MATCHES = [
@@ -38,8 +39,8 @@ export const MATCHES = [
   { id: 'S1B', session: 'S1', label: 'B 場' },
   { id: 'S2A', session: 'S2', label: 'A 場' },
   { id: 'S2B', session: 'S2', label: 'B 場' },
-  { id: 'S3A', session: 'S3', label: '決賽場' },
-  { id: 'S4A', session: 'S4', label: '遺材場' }
+  { id: 'S3A', session: 'S3', label: '冠軍賽' },
+  { id: 'S4A', session: 'S4', label: '娛樂場' }
 ];
 
 export const MATCH_IDS = MATCHES.map(match => match.id);
@@ -73,7 +74,8 @@ export function defaultDb() {
 }
 
 function cleanTeam(team, i) {
-  const name = String(team?.name || label(i)).trim().slice(0, 32) || label(i);
+  const raw = String(team?.name || '').trim();
+  const name = (/^[A-H] 隊$/.test(raw) ? label(i) : raw).slice(0, 32) || label(i);
   const color = PALETTE.some(([key]) => key === team?.color) ? team.color : DEF_COLORS[i];
   return { name, color };
 }
@@ -283,6 +285,7 @@ export function actionLabel(action) {
   switch (action.type) {
     case 'result': return `${action.id} 賽果`;
     case 'resultDelete': return `${action.id} 刪除賽果`;
+    case 'resultRevert': return `${action.id} 撤銷結束`;
     case 'draft': return `${action.id} 比分`;
     case 'points': return `${action.id} 比分`;
     case 'timer': return `${action.id} ${action.action === 'start' ? '開始' : action.action === 'pause' ? '暫停' : '重設'}`;
@@ -440,8 +443,8 @@ function addPoints(rows, id, score, sessionId) {
     const value = score.points[i] || 0;
     if (sessionId === 'S1') row.s1 += value;
     if (sessionId === 'S2') row.s2 += value;
-    if (sessionId === 'S3') row.s3 += value;
-    if (sessionId === 'S4') row.s4 += value;
+    if (sessionId === 'S3') row.s3 = (row.s3 ?? 0) + value;
+    if (sessionId === 'S4') row.s4 = (row.s4 ?? 0) + value;
     if (sessionId === 'S1' || sessionId === 'S2') {
       row.total += value;
       row.played += 1;
@@ -455,8 +458,8 @@ export function standings({ includeDrafts = false } = {}) {
     team: i,
     s1: 0,
     s2: 0,
-    s3: 0,
-    s4: 0,
+    s3: null,
+    s4: null,
     total: 0,
     played: 0,
     live: false
@@ -526,9 +529,9 @@ export function autoGroupWarnings(sessionId) {
   if (sessionId === 'S3' || sessionId === 'S4') {
     const sorted = standings({ includeDrafts: true });
     if (sorted[3] && sorted[4] && sorted[3].total === sorted[4].total) {
-      warnings.push('第四名與第五名同分，請手動確認第三／四階段名單。');
+      warnings.push('第四名與第五名同分，請手動確認冠軍賽／娛樂場名單。');
     }
-    if (!getSessionFinished('S2')) warnings.push('第二階段尚未全部結束，第三／四階段名單仍是暫定。');
+    if (!getSessionFinished('S2')) warnings.push('第二階段尚未全部結束，冠軍賽／娛樂場名單仍是暫定。');
   }
   return warnings;
 }
@@ -573,7 +576,7 @@ export function groupIssues(sessionId, groups = db.groups) {
     const otherTeams = new Set(groupTeams(`${otherId}A`));
     const overlap = [...owners.keys()].filter(team => otherTeams.has(team));
     if (overlap.length) {
-      issues.push({ level: 'warn', text: `${overlap.map(teamName).join('、')} 同時在第三與第四階段；仍可儲存。` });
+      issues.push({ level: 'warn', text: `${overlap.map(teamName).join('、')} 同時在冠軍賽與娛樂場；仍可儲存。` });
     }
   }
   return issues;
