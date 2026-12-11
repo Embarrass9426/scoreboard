@@ -24,7 +24,7 @@ let pendingChampion = false;
 let championTeam = null;
 
 const RUNNER_UP_BURSTS = [0.9, 1.4, 2.0, 2.6, 3.3];
-const BUILD_MS = 9000;
+const BUILD_MS = 4000;
 const CHAMP_BURSTS = 18;
 
 const rand = (min, max) => min + Math.random() * (max - min);
