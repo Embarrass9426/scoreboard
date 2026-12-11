@@ -66,12 +66,11 @@ function renderEditor() {
       <b class="awPlace">${place.name}</b>
       <select data-aw-team="${i}">${options}</select>
       <span class="awPts">${pts}</span>
-      <button data-aw-up="${i}" ${i === 0 ? 'disabled' : ''}>▲</button>
-      <button data-aw-down="${i}" ${i === order.length - 1 ? 'disabled' : ''}>▼</button>
+      <button data-aw-up="${i}">▲</button>
+      <button data-aw-down="${i}">▼</button>
     </div>`;
   }).join('');
   $('#awardsWarn').innerHTML = warnings().map(text => `<div class="warnText">⚠ ${esc(text)}</div>`).join('');
-  $('#awardsPlay').disabled = !model().S3A.complete;
 }
 
 function slideHTML(slide) {
@@ -79,7 +78,7 @@ function slideHTML(slide) {
     return `<div class="awIn">
       <div class="awKicker">SoccerBot 冠軍賽</div>
       <h1 class="awMain">頒獎典禮</h1>
-      <div class="awHint">點擊畫面或按 → 開始</div>
+      <div class="awHint">點左半邊上一張、右半邊下一張；也可以用 ← → 鍵</div>
     </div>`;
   }
   const place = PLACES.find(p => p.rank === slide.rank);
@@ -159,10 +158,11 @@ export function initAwards() {
   });
   $('#awardsRows').addEventListener('click', event => {
     const button = event.target.closest('button[data-aw-up], button[data-aw-down]');
-    if (!button || button.disabled) return;
+    if (!button) return;
     const up = button.hasAttribute('data-aw-up');
     const i = Number(button.dataset[up ? 'awUp' : 'awDown']);
     const j = up ? i - 1 : i + 1;
+    if (j < 0 || j >= order.length) return;
     [order[i], order[j]] = [order[j], order[i]];
     renderEditor();
   });
@@ -175,8 +175,9 @@ export function initAwards() {
     if (request) request.call(document.documentElement).catch(() => {});
   };
   $('#awardsShow').addEventListener('click', event => {
-    if (event.target.closest('button')) return;
-    next();
+    if (event.target.closest('button, .awBar')) return;
+    if (event.clientX < window.innerWidth / 2) prev();
+    else next();
   });
   document.addEventListener('keydown', event => {
     if (!showing || event.ctrlKey || event.metaKey || event.altKey) return;

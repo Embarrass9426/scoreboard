@@ -121,13 +121,13 @@ function cleanPoints(value) {
   return [0, 1, 2, 3].map(i => Math.max(0, Math.min(MAX_POINTS, Math.round(Number(value?.[i]) || 0))));
 }
 
-const cleanSegment = value => Math.max(1, Math.min(SEGMENT_COUNT, Number(value) || 1));
+const cleanSegment = value => Math.max(1, Math.min(99, Number(value) || 1));
 
 function cleanResult(result) {
   if (!result || typeof result !== 'object') return null;
-  if (!isCompleteGroup(result.teams)) return null;
+  if (!Array.isArray(result.teams) || result.teams.length !== 4) return null;
   return {
-    teams: result.teams.map(Number),
+    teams: cleanGroup(result.teams),
     points: cleanPoints(result.points),
     duration: Math.max(0, Number(result.duration) || 0),
     segment: cleanSegment(result.segment),
@@ -137,16 +137,20 @@ function cleanResult(result) {
 
 function cleanDraft(draft, db) {
   if (!draft || typeof draft !== 'object') return null;
-  if (!isCompleteGroup(draft.teams)) return null;
+  if (!Array.isArray(draft.teams) || draft.teams.length !== 4) return null;
   const total = Math.max(1, Number(draft.total) || db.matchSec);
   const remaining = Math.max(0, Number(draft.remaining ?? total) || 0);
   const running = !!draft.running && Number.isFinite(Number(draft.endAt));
+  const segTimes = Array.isArray(draft.segTimes)
+    ? draft.segTimes.slice(0, 99).map(value => value === null || value === undefined ? null : Math.max(0, Number(value) || 0))
+    : [];
   return {
-    teams: draft.teams.map(Number),
+    teams: cleanGroup(draft.teams),
     points: cleanPoints(draft.points),
     total,
     remaining,
     segment: cleanSegment(draft.segment),
+    segTimes,
     started: !!draft.started,
     running,
     endAt: running ? Number(draft.endAt) : null
@@ -160,6 +164,7 @@ export function newDraft(teams, points = [0, 0, 0, 0]) {
     total: db.matchSec,
     remaining: db.matchSec,
     segment: 1,
+    segTimes: [],
     started: false,
     running: false,
     endAt: null
@@ -375,14 +380,90 @@ export function restoreBackup() {
   }
 }
 
-export function exportDb() {
-  const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+const fileStamp = () => new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+
+function download(name, blob) {
   const a = document.createElement('a');
-  const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
   a.href = URL.createObjectURL(blob);
-  a.download = `SoccerBot_備份_${stamp}.json`;
+  a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+export function exportDb() {
+  const blob = new Blob([JSON.stringify(db, null, 2)], { type: 'application/json' });
+  download(`SoccerBot_備份_${fileStamp()}.json`, blob);
+}
+
+const mdCell = value => String(value ?? '').replace(/\|/g, '\\|').replace(/\s+/g, ' ');
+const clock = s => {
+  const sec = Math.max(0, Math.round(s));
+  return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`;
+};
+
+export function buildMarkdown() {
+  const M = model();
+  const out = [];
+  out.push('# SoccerBot 賽事資料', '');
+  out.push(`匯出時間：${new Date().toLocaleString('zh-HK')}`);
+  out.push(`每段時間：${clock(db.matchSec)}（每場 ${SEGMENT_COUNT} 段）`, '');
+
+  out.push('## 隊伍', '', '| 編號 | 隊名 | 顏色 |', '| --- | --- | --- |');
+  db.teams.forEach((team, i) => {
+    const color = PALETTE.find(([key]) => key === team.color)?.[1] || team.color;
+    out.push(`| ${i + 1} | ${mdCell(team.name)} | ${color} |`);
+  });
+  out.push('');
+
+  out.push('## 積分榜', '', '| 名次 | 隊伍 | 第一階段 | 第二階段 | 合計 | 冠軍賽 | 娛樂場 |', '| --- | --- | --- | --- | --- | --- | --- |');
+  standings({ includeDrafts: true }).forEach((row, index) => {
+    out.push(`| ${index + 1} | ${mdCell(teamName(row.team))}${row.live ? ' *' : ''} | ${row.s1} | ${row.s2} | ${row.total} | ${row.s3 ?? '–'} | ${row.s4 ?? '–'} |`);
+  });
+  out.push('', '`*` 表示進行中的暫計分數。', '');
+
+  out.push('## 分組', '', '| 場次 | 階段 | 第 1 隊 | 第 2 隊 | 第 3 隊 | 第 4 隊 |', '| --- | --- | --- | --- | --- | --- |');
+  for (const def of MATCHES) {
+    const teams = M[def.id].slots.map(team => mdCell(teamName(team))).join(' | ');
+    out.push(`| ${def.id} · ${def.label} | ${SESSION_BY_ID[def.session].label} | ${teams} |`);
+  }
+  out.push('');
+
+  out.push('## 比賽記錄', '');
+  const recorded = MATCHES.filter(def => db.results[def.id]);
+  if (!recorded.length) out.push('尚無比賽記錄。', '');
+  for (const def of recorded) {
+    const result = db.results[def.id];
+    out.push(`### ${def.id} · ${SESSION_BY_ID[def.session].label} · ${def.label}`, '');
+    out.push(`- 狀態：${M[def.id].stale ? '需重新核對（分組已改變）' : '正常'}`);
+    out.push(`- 用時：${clock(result.duration)}`);
+    out.push(`- 段數：第 ${result.segment} 段`, '');
+    out.push('| 隊伍 | 分數 |', '| --- | --- |');
+    result.teams.forEach((team, i) => out.push(`| ${mdCell(teamName(team))} | ${result.points[i]} |`));
+    out.push('');
+  }
+
+  out.push('## 進行中的計時', '');
+  const live = MATCHES.filter(def => M[def.id].draft && !M[def.id].finished);
+  if (!live.length) out.push('目前沒有進行中的場次。', '');
+  for (const def of live) {
+    const draft = M[def.id].draft;
+    const remaining = draft.running && draft.endAt
+      ? Math.max(0, Math.ceil((draft.endAt - Date.now()) / 1000))
+      : draft.remaining;
+    const status = draft.running ? '計時中' : draft.started ? '已暫停' : '未開始';
+    out.push(`### ${def.id} · ${SESSION_BY_ID[def.session].label} · ${def.label}`, '');
+    out.push(`- 狀態：${status}`);
+    out.push(`- 段數：第 ${draft.segment} 段，剩餘 ${clock(remaining)}`, '');
+    out.push('| 隊伍 | 分數 |', '| --- | --- |');
+    draft.teams.forEach((team, i) => out.push(`| ${mdCell(teamName(team))} | ${draft.points[i]} |`));
+    out.push('');
+  }
+  return out.join('\n');
+}
+
+export function exportMarkdown() {
+  const blob = new Blob(['\uFEFF' + buildMarkdown()], { type: 'text/markdown;charset=utf-8' });
+  download(`SoccerBot_賽事資料_${fileStamp()}.md`, blob);
 }
 
 export function importDb(text) {

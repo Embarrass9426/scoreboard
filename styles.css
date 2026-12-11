@@ -293,6 +293,7 @@ input, select {
   text-shadow: 0 10px 0 rgba(0, 0, 0, .45), 0 0 46px rgba(230, 92, 43, .85);
   animation: countPop .98s cubic-bezier(.2, .8, .2, 1) both;
 }
+.paneCountGo { font-size: clamp(90px, 30vh, 300px); color: #ffd166; }
 @keyframes countPop {
   0% { opacity: 0; transform: scale(1.9); }
   22% { opacity: 1; transform: scale(1); }

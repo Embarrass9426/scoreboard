@@ -1,6 +1,6 @@
 import {
-  db, model, SESSIONS, MATCHES, MATCH_BY_ID, SESSION_BY_ID, PALETTE,
-  label, teamName, teamColor, KEY, saveDb, loadDb, setDb, exportDb, importDb,
+  db, model, SESSIONS, MATCHES, MATCH_BY_ID, SESSION_BY_ID, PALETTE, SEGMENT_COUNT,
+  label, teamName, teamColor, KEY, saveDb, loadDb, setDb, exportDb, exportMarkdown, importDb,
   resetDb, backupDb, restoreBackup, hasBackup, lastSavedAt, clone, migrate,
   neutralizeTimers, recordCheckpoint, autoGroups, autoGroupWarnings, groupIssues,
   standings, isCompleteGroup, sameGroup, sameTeamSet, cleanGroup, newDraft
@@ -8,7 +8,7 @@ import {
 import { initAwards, openAwards, closeAwards, isAwardsOpen } from './awards.js';
 import * as historyStore from './history.js';
 import { MatchPane } from './pane.js';
-import { initAudio, refreshAudio, unlockAudio } from './audio.js';
+import { initAudio, refreshAudio, unlockAudio, countdownSound } from './audio.js';
 import { initCameras, refreshDevices, fillCameraSelect, findDevice, cameraForSlot } from './camera.js';
 import { createSync } from './sync.js';
 import { initKeyboard, KEY_HINTS } from './keyboard.js';
@@ -205,7 +205,7 @@ function sessionCard(def) {
       </div>
       <div class="sessionActions">
         <button data-group="${def.id}">分組設定</button>
-        <button data-open="${def.id}" class="primary" ${complete ? '' : 'disabled'}>進入</button>
+        <button data-open="${def.id}" class="primary">進入</button>
       </div>
     </div>
     <div class="matchCards ${matches.length === 1 ? 'one' : ''}">${matches.map(matchCard).join('')}</div>
@@ -247,25 +247,18 @@ function makePane(matchId, slot, isSplit, cameraId = null) {
     isSplit,
     cameraId,
     onToggle: onPaneToggle,
-    onNext: onPaneNext,
+    onSegment: onPaneSegment,
     onReset: onPaneReset,
     onChange: onPaneChange,
-    onTimeUp: onPaneTimeUp
+    onTimeUp: onPaneTimeUp,
+    onOpen: pane => reopenFinished([pane])
   });
 }
 
 function openSession(sessionId, { fromUrl = false } = {}) {
   const def = SESSION_BY_ID[sessionId];
   if (!def) return false;
-  if (!def.matches.every(id => isCompleteGroup(db.groups[id]))) {
-    openGroupModal(sessionId);
-    return false;
-  }
-  const errors = groupIssues(sessionId).filter(issue => issue.level === 'error');
-  if (errors.length) {
-    alert(errors.map(issue => issue.text).join('\n'));
-    return false;
-  }
+  if (def.matches.some(id => !isCompleteGroup(db.groups[id])) && !confirm('分組尚未完整，沒有填的位置會顯示為「待定」。\n\n仍要進入這個階段？')) return false;
 
   closeSession(false);
   session = {
@@ -340,16 +333,23 @@ function onPaneToggle(pane) {
   afterChange({ type: 'timer' });
 }
 
-function onPaneNext(pane) {
+function onPaneSegment(pane, delta) {
+  const segment = pane.cur?.segment || 1;
+  if (delta < 0 && segment <= 1) {
+    alert('已經是第一段。');
+    return;
+  }
+  if (delta > 0 && segment >= SEGMENT_COUNT && !confirm(`已經是第 ${SEGMENT_COUNT} 段，要新增第 ${segment + 1} 段嗎？`)) return;
+  if (!reopenFinished([pane])) return;
   cancelCountdown([pane]);
-  if (!pane.nextSegment()) return;
+  if (!pane.goSegment(delta)) return;
   if (saveDb({ type: 'timer', id: pane.matchId, action: 'segment' }) === false) return;
   sync?.broadcast({ type: 'timer', id: pane.matchId });
   afterChange({ type: 'timer' });
 }
 
 function onPaneReset(pane) {
-  resetMatches([pane.matchId], pane);
+  resetMatches([pane.matchId]);
 }
 
 function onPaneChange(pane) {
@@ -364,19 +364,19 @@ function onPaneTimeUp(pane) {
   afterChange({ type: 'timer' });
 }
 
-function resetMatches(ids, onlyPane = null) {
+function resetMatches(ids) {
   const labelText = ids.join('、');
-  if (!confirm(`重設 ${labelText}？計時器與四隊分數會歸零。`)) return;
+  const M = model();
+  const finished = ids.filter(id => M[id]?.finished);
+  const extra = finished.length ? `\n${finished.join('、')} 已記錄的賽果也會刪除。` : '';
+  if (!confirm(`重設 ${labelText}？計時器與四隊分數會歸零。${extra}`)) return;
   cancelCountdown(session.panes.filter(p => ids.includes(p.matchId)));
   backupDb();
-  const M = model();
   for (const id of ids) {
-    const pane = onlyPane || session.panes.find(p => p.matchId === id);
     const m = M[id];
-    if (!m || !m.complete || m.finished) continue;
-    if (pane) pane.resetTimer();
-    db.drafts[id] = newDraft(m.teams);
-    if (pane) pane.reload();
+    if (!m) continue;
+    if (m.finished) delete db.results[id];
+    db.drafts[id] = newDraft(m.slots);
   }
   if (saveDb({ type: 'all', action: 'reset', note: `重設 ${labelText}` }) === false) return;
   sync?.broadcast({ type: 'all', action: 'reset', ids });
@@ -404,13 +404,15 @@ function masterToggle() {
 }
 
 const COUNTDOWN_MS = 3000;
+const GO_MS = 1000;
 let countdown = null;
 
 function beginCountdown(panes) {
   if (countdown) cancelCountdown();
+  if (!reopenFinished(panes)) return;
   const ready = panes.filter(pane => pane.canStart());
   if (!ready.length) return;
-  countdown = { endsAt: Date.now() + COUNTDOWN_MS, panes: ready };
+  countdown = { endsAt: Date.now() + COUNTDOWN_MS, panes: ready, sound: countdownSound() };
   updateCountdown(Date.now());
   updateMatchToolbar();
 }
@@ -421,7 +423,10 @@ function cancelCountdown(panes = null) {
   if (!targets.length) return;
   targets.forEach(pane => pane.setCountdown(null));
   countdown.panes = countdown.panes.filter(pane => !targets.includes(pane));
-  if (!countdown.panes.length) countdown = null;
+  if (!countdown.panes.length) {
+    countdown.sound.stop();
+    countdown = null;
+  }
   updateMatchToolbar();
 }
 
@@ -436,7 +441,9 @@ function finishCountdown() {
   countdown = null;
   const started = panes.filter(pane => {
     pane.setCountdown(null);
-    return pane.startAt(endsAt);
+    if (!pane.startAt(endsAt)) return false;
+    pane.showGo(endsAt + GO_MS);
+    return true;
   });
   if (!started.length) {
     updateMatchToolbar();
@@ -505,35 +512,29 @@ function operatorSection(id) {
   const m = model()[id];
   if (!m) return '';
   const status = statusOf(m);
-  if (!m.complete) {
-    return `<div class="opMatch" data-op="${id}">
-      <div class="opHead"><b>${id}</b><span class="pill">未分組</span></div>
-      <p class="hint">請先在總覽設定四隊名單。</p>
-    </div>`;
-  }
   const points = m.finished ? m.result.points : m.draft?.points || [0, 0, 0, 0];
   const rows = m.slots.map((team, i) => `<label class="opRow" style="--c:${teamColor(team)}">
     <span class="nm"><i class="tdot" style="--c:${teamColor(team)}"></i>${esc(teamName(team))}</span>
     <input type="number" min="0" max="999" step="1" data-score="${id}" data-slot="${i}"
-      value="${points[i]}" ${m.finished ? 'disabled' : ''} aria-label="${esc(teamName(team))} 分數">
+      value="${points[i]}" aria-label="${esc(teamName(team))} 分數">
   </label>`).join('');
   return `<div class="opMatch" data-op="${id}">
     <div class="opHead">
       <b>${id} · ${esc(m.label)}</b>
       <span class="pill">${status}</span>
-      <button data-end="${id}" class="primary" ${m.finished ? 'disabled' : ''}>結束</button>
+      <button data-end="${id}" class="primary">${m.finished ? '撤銷結束' : '結束'}</button>
     </div>
     <div class="opRows">${rows}</div>
-    ${m.finished ? `<div class="hint">已記錄：用時 ${mmss(m.duration)}。需要修改請到比賽記錄。</div>` : ''}
+    ${m.finished ? `<div class="hint">已記錄：用時 ${mmss(m.duration)}。改分數會直接更新賽果，撤銷結束則回到計時。</div>` : ''}
   </div>`;
 }
 
 function ensureDraft(id) {
   const m = model()[id];
-  if (!m || !m.complete) return null;
+  if (!m) return null;
   let draft = db.drafts[id];
   if (!draft || !sameGroup(draft.teams, m.slots)) {
-    draft = newDraft(m.teams);
+    draft = newDraft(m.slots);
     db.drafts[id] = draft;
   }
   return draft;
@@ -541,10 +542,15 @@ function ensureDraft(id) {
 
 function setScore(id, slot, value) {
   const m = model()[id];
-  if (!m || !m.complete || m.finished) return;
-  const draft = ensureDraft(id);
-  if (!draft) return;
-  const points = draft.points;
+  if (!m) return;
+  let points;
+  if (m.finished) {
+    points = db.results[id].points;
+  } else {
+    const draft = ensureDraft(id);
+    if (!draft) return;
+    points = draft.points;
+  }
   const next = Math.max(0, Math.min(999, Math.round(Number(value) || 0)));
   if (points[slot] === next) return;
   points[slot] = next;
@@ -553,9 +559,50 @@ function setScore(id, slot, value) {
   afterChange({ type: 'points' });
 }
 
+function reopenFinished(panes) {
+  const done = panes.filter(pane => pane.cur?.done);
+  if (!done.length) return true;
+  const ids = done.map(pane => pane.matchId).join('、');
+  if (!confirm(`${ids} 已結束並記錄。\n繼續會撤銷結束：賽果會刪除，比分與已用時間回到計時。\n\n確定？`)) return false;
+  backupDb();
+  done.forEach(pane => revertResult(pane.matchId));
+  return true;
+}
+
+function revertResult(id) {
+  const result = db.results[id];
+  const m = model()[id];
+  if (!result || !m) return false;
+  const points = m.slots.map(team => {
+    const i = team === null ? -1 : result.teams.indexOf(team);
+    return i >= 0 ? result.points[i] : 0;
+  });
+  const total = db.matchSec;
+  const segment = result.segment || 1;
+  const used = Math.max(0, result.duration || 0);
+  const usedInSegment = Math.min(total, Math.max(0, used - (segment - 1) * total));
+  const remaining = total - usedInSegment > 0 ? total - usedInSegment : total;
+  return commit({ type: 'resultRevert', id }, () => {
+    delete db.results[id];
+    db.drafts[id] = {
+      ...newDraft(m.slots, points),
+      total,
+      remaining,
+      segment,
+      started: used > 0
+    };
+  });
+}
+
 function endMatch(id) {
   const m = model()[id];
-  if (!m || !m.complete || m.finished) return;
+  if (!m) return;
+  if (m.finished) {
+    if (!confirm(`${id} 已結束。要撤銷結束，回到計時嗎？\n此賽果會刪除。`)) return;
+    backupDb();
+    revertResult(id);
+    return;
+  }
   if (!confirm(`結束 ${id} 並記錄目前四隊分數？`)) return;
   cancelCountdown(session.panes.filter(p => p.matchId === id));
   const draft = m.draft || ensureDraft(id);
@@ -570,7 +617,7 @@ function endMatch(id) {
     duration = Math.max(0, (segment - 1) * draft.total + (draft.total - remaining));
   }
   const result = {
-    teams: [...m.teams],
+    teams: [...m.slots],
     points,
     duration,
     segment,
@@ -594,8 +641,6 @@ function updateMatchToolbar() {
   $('#panelToggle').textContent = session.panelOpen ? '隱藏分數' : '顯示分數';
   $('#panelMode').textContent = panelMode === 'combined' ? '面板：合併' : '面板：分開';
   $('#masterToggle').textContent = countdown ? '取消倒數' : anyRunning() ? '暫停兩場' : '開始兩場';
-  $('#masterToggle').disabled = !session.panes.length || session.panes.every(p => p.cur?.done);
-  $('#masterReset').disabled = !session.panes.length || session.panes.every(p => p.cur?.done);
   const status = session.ids.map(id => {
     const m = model()[id];
     return `${id} ${statusOf(m)}`;
@@ -668,13 +713,7 @@ function updateGroupWarnings() {
 function saveGroup() {
   readGroupFields();
   const issues = groupIssues(groupSessionId, groupDraft);
-  const errors = issues.filter(issue => issue.level === 'error');
-  if (errors.length) {
-    alert(errors.map(issue => issue.text).join('\n'));
-    return;
-  }
-  const warnings = issues.filter(issue => issue.level === 'warn');
-  if (warnings.length && !confirm(warnings.map(issue => issue.text).join('\n') + '\n\n仍要儲存？')) return;
+  if (issues.length && !confirm(issues.map(issue => issue.text).join('\n') + '\n\n仍要儲存？')) return;
 
   const def = SESSION_BY_ID[groupSessionId];
   for (const id of def.matches) {
@@ -769,7 +808,7 @@ function renderRecordDetail() {
       <span>四隊分數</span><span class="recTeams">${rows}</span>
       <span>用時</span><span class="row"><input id="recDur" value="${mmss(d.duration)}" style="width:100px"> <span class="hint">分:秒</span></span>
     </div>
-    <div class="row" style="margin-top:16px"><button id="recSave" class="primary">儲存變更</button><button id="recRevert" ${m.stale ? 'disabled' : ''}>撤銷結束（回到計時）</button><span id="recMsg"></span></div>
+    <div class="row" style="margin-top:16px"><button id="recSave" class="primary">儲存變更</button><button id="recRevert">撤銷結束（回到計時）</button><span id="recMsg"></span></div>
     <div class="hint">撤銷會刪除此賽果，比分與已用時間回到計時畫面，可以繼續比賽。</div>
     <div class="danger"><div class="row"><b>危險操作</b></div><div class="hint">刪除後無法復原。</div><div class="row"><button id="recDel">刪除此記錄</button></div></div>`;
   setRecMsg(recDirty ? 'dirty' : '');
@@ -795,24 +834,10 @@ function saveRecord() {
 
 function revertRecord() {
   const id = recId;
-  const result = db.results[id];
-  if (!result || model()[id]?.stale) return;
+  if (!db.results[id]) return;
   if (!confirm(`撤銷 ${id} 的結束？\n此賽果會刪除，比分回到計時畫面，可以重新比賽。`)) return;
   backupDb();
-  const total = db.matchSec;
-  const segment = result.segment || 1;
-  const used = Math.max(0, result.duration || 0);
-  const usedInSegment = Math.min(total, Math.max(0, used - (segment - 1) * total));
-  const remaining = total - usedInSegment > 0 ? total - usedInSegment : total;
-  commit({ type: 'resultRevert', id }, () => {
-    delete db.results[id];
-    db.drafts[id] = {
-      ...newDraft(result.teams, result.points),
-      remaining,
-      segment,
-      started: used > 0
-    };
-  });
+  revertResult(id);
   recId = null;
   recDraft = null;
   recDirty = false;
@@ -847,7 +872,6 @@ function renderControl() {
   $('#bgmToggle').checked = db.settings.bgm;
   $('#sfxToggle').checked = db.settings.sfx;
   renderKeyHints();
-  $('#restoreBackupBtn').disabled = !hasBackup();
   updateLastSaved();
   renderHistory();
 }
@@ -913,8 +937,6 @@ async function renderHistory() {
   statsEl.textContent = rows.length
     ? `共 ${rows.length} 個版本 · 約 ${formatBytes(bytes)} · 保存在此瀏覽器，關閉頁面後仍在`
     : '尚未有版本記錄；之後每次計分、開始／暫停、匯入或重設都會自動記錄。';
-  const undo = $('#histUndo');
-  if (undo) undo.disabled = rows.length < 2;
   if (!rows.length) {
     listEl.innerHTML = '<p class="hint" style="padding:10px 12px">尚無記錄。</p>';
     return;
@@ -926,7 +948,7 @@ async function renderHistory() {
       <td class="hTime">${formatWhen(row.t)}</td>
       <td class="hLabel">${esc(row.label)}${i === 0 ? ' <span class="pill now">目前</span>' : ''}${row.checkpoint ? ' <span class="pill">還原點</span>' : ''}</td>
       <td class="num">${row.n} / ${MATCHES.length}</td>
-      <td><button class="hbtn" data-hrestore="${row.id}" ${i === 0 ? 'disabled' : ''}>還原</button></td>
+      <td><button class="hbtn" data-hrestore="${row.id}">還原</button></td>
     </tr>`).join('')}</tbody>
   </table>${rows.length > shown.length ? `<p class="hint" style="padding:8px 12px">只顯示最近 ${shown.length} 個版本。</p>` : ''}`;
 }
@@ -1146,6 +1168,7 @@ function bindStatic() {
   });
 
   $('#exportBtn').onclick = exportDb;
+  $('#exportMdBtn').onclick = exportMarkdown;
   $('#importBtn').onclick = () => $('#importFile').click();
   $('#importFile').addEventListener('change', async event => {
     const file = event.target.files[0];
@@ -1195,7 +1218,10 @@ function bindStatic() {
   $('#recoverDismiss').onclick = () => $('#recoverBar').classList.add('hidden');
 
   $('#restoreBackupBtn').onclick = () => {
-    if (!hasBackup()) return;
+    if (!hasBackup()) {
+      alert('還沒有上次備份。');
+      return;
+    }
     if (!confirm('還原上次備份會取代目前資料，確定？')) return;
     closeSession(false);
     if (restoreBackup()) {
@@ -1238,8 +1264,7 @@ function bindStatic() {
 function onSlotCameraChange(slot, deviceId) {
   const device = findDevice(deviceId);
   const otherSlot = slot === 'left' ? 'right' : 'left';
-  if (device && db.cameras[otherSlot]?.deviceId === device.deviceId) {
-    alert('左右場不能使用同一部攝影機，請選擇另一部。');
+  if (device && db.cameras[otherSlot]?.deviceId === device.deviceId && !confirm('左右場使用同一部攝影機，兩邊畫面會相同。仍要套用？')) {
     renderControl();
     return;
   }

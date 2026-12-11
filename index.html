@@ -85,7 +85,7 @@
         <input id="minIn" type="number" min="0" max="99" style="width:70px"> 分
         <input id="secIn" type="number" min="0" max="59" style="width:70px"> 秒
       </div>
-      <p class="hint">預設 2 分鐘，即一位學生的時間。每場 4 段，計時結束後按「下一段」進入下一位；重設會回到第 1 段。</p>
+      <p class="hint">預設 2 分鐘，即一位學生的時間。每場 4 段，計時結束後按「下一段」進入下一位；按「上一段」可以回到前一位，該段剩餘的時間會保留。重設會回到第 1 段。</p>
     </div>
 
     <div class="sec">
@@ -115,7 +115,8 @@
     <div class="sec">
       <h3>備份與重設</h3>
       <div class="row">
-        <button id="exportBtn">匯出備份</button>
+        <button id="exportBtn">匯出 JSON</button>
+        <button id="exportMdBtn">匯出 Markdown</button>
         <button id="importBtn">匯入備份</button>
         <input id="importFile" type="file" accept="application/json" class="hidden">
         <button id="restoreBackupBtn">還原上次備份</button>

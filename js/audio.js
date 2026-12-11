@@ -37,6 +37,38 @@ export function beep(freq, duration, type = 'sine', volume = 0.15) {
   osc.stop(now + duration + 0.02);
 }
 
+export function countdownSound() {
+  const silent = { stop() {} };
+  if (!ctx || !db.settings.sfx || !canHear()) return silent;
+  const t0 = ctx.currentTime;
+  const nodes = [];
+  for (let i = 0; i < 4; i++) {
+    const go = i === 3;
+    const when = t0 + i;
+    const duration = go ? 0.5 : 0.15;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = go ? 880 : 660;
+    gain.gain.setValueAtTime(0.18, when);
+    gain.gain.exponentialRampToValueAtTime(0.001, when + duration);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(when);
+    osc.stop(when + duration + 0.02);
+    nodes.push({ osc, gain });
+  }
+  return {
+    stop() {
+      const now = ctx.currentTime;
+      nodes.forEach(({ osc, gain }) => {
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setValueAtTime(0, now);
+        try { osc.stop(now); } catch {}
+      });
+    }
+  };
+}
+
 export function tickSound() {
   const now = Date.now();
   if (now - lastTick < 800) return;
